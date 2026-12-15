@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,12 +19,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.HourglassBottom
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -40,6 +44,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,13 +59,17 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.model.TransactionEntity
 import com.example.data.model.WishlistStatus
 import com.example.data.model.WorthItStatus
 import com.example.domain.BudgetMathEngine
+import com.example.domain.LedgerDateUtils
 import com.example.ui.LeakUiState
+import com.example.ui.components.AddBankAccountDialog
 import com.example.ui.components.LedgerCard
 import com.example.ui.components.MonthSwitcherBar
 import com.example.ui.components.TransactionRow
+import com.example.ui.components.TransferMoneyDialog
 import com.example.ui.theme.LedgerHeroNumberStyle
 import com.example.ui.theme.LedgerMonoAmountStyle
 import com.example.ui.theme.LocalLeakColors
@@ -72,15 +84,23 @@ fun TodayScreen(
   onOpenSettings: () -> Unit,
   onOpenHabits: () -> Unit,
   onOpenBudget: () -> Unit,
+  onToggleDailyBalances: (Boolean) -> Unit,
+  onAddBankAccount: (name: String, isPrimary: Boolean, openingBalancePaise: Long) -> Unit,
+  onLogTransfer: (fromId: Long, toId: Long, amountPaise: Long, note: String) -> Unit,
+  onDeleteTransfer: (Long) -> Unit,
+  onOpenDrillDown: (String, String, List<TransactionEntity>) -> Unit,
   onAnswerWorthIt: (Long, WorthItStatus) -> Unit,
   onDeleteTransaction: (Long) -> Unit,
 ) {
   val leakColors = LocalLeakColors.current
   val categoryMap = state.categories.associateBy { it.id }
+  val accountMap = state.bankAccounts.associateBy { it.id }
   val metrics = state.metrics
   val incomePaise = state.currentMonthConfig?.incomePaise ?: 0L
   val workHours = state.currentMonthConfig?.workHoursPerMonth ?: 160
   val readyWishlistCount = state.wishlistItems.count { it.status == WishlistStatus.READY }
+  var showTransferDialog by remember { mutableStateOf(false) }
+  var showAddBankDialog by remember { mutableStateOf(false) }
 
   Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
@@ -107,6 +127,21 @@ fun TodayScreen(
             )
           }
           Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+              onClick = { onToggleDailyBalances(!state.settings.showDailyBalances) },
+              modifier =
+                Modifier.minimumInteractiveComponentSize().testTag("toggle_daily_balances_button"),
+            ) {
+              Icon(
+                imageVector =
+                  if (state.settings.showDailyBalances) Icons.Filled.Visibility
+                  else Icons.Filled.VisibilityOff,
+                contentDescription = "Show or hide daily bank balances",
+                tint =
+                  if (state.settings.showDailyBalances) leakColors.mint
+                  else MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
             IconButton(
               onClick = onOpenInbox,
               modifier = Modifier.minimumInteractiveComponentSize().testTag("open_inbox_button"),
@@ -234,6 +269,233 @@ fun TodayScreen(
               MiniSplitStat("Need", metrics.needPaise, leakColors.mint)
               MiniSplitStat("Want", metrics.wantPaise, leakColors.amber)
               MiniSplitStat("Waste", metrics.wastePaise, leakColors.coral)
+            }
+          }
+        }
+      }
+
+      // Daily Live Bank Balances Card (shown when enabled via eye toggle or settings)
+      if (state.settings.showDailyBalances && state.accountBalances.isNotEmpty()) {
+        item {
+          LedgerCard(
+            borderColor = leakColors.border,
+            modifier = Modifier.testTag("daily_bank_balances_card"),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                  imageVector = Icons.Filled.AccountBalance,
+                  contentDescription = "Account balances",
+                  tint = leakColors.mint,
+                  modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("ACCOUNT BALANCES TODAY", style = MaterialTheme.typography.labelSmall, color = leakColors.mint)
+              }
+              Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (state.bankAccounts.size >= 2) {
+                  TextButton(
+                    onClick = { showTransferDialog = true },
+                    modifier = Modifier.testTag("today_transfer_button"),
+                  ) {
+                    Icon(Icons.Filled.SwapHoriz, contentDescription = null, modifier = Modifier.size(15.dp), tint = leakColors.mint)
+                    Spacer(Modifier.width(4.dp))
+                    Text("Transfer", color = leakColors.mint)
+                  }
+                }
+                TextButton(
+                  onClick = { showAddBankDialog = true },
+                  modifier = Modifier.testTag("today_add_bank_button"),
+                ) {
+                  Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(15.dp), tint = leakColors.mint)
+                  Spacer(Modifier.width(2.dp))
+                  Text("Bank", color = leakColors.mint)
+                }
+              }
+            }
+            Spacer(Modifier.height(6.dp))
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              state.accountBalances.forEach { accSummary ->
+                val acc = accSummary.account
+                val balColor =
+                  if (accSummary.currentBalancePaise < 0L) leakColors.coral
+                  else if (acc.isPrimary) leakColors.mint
+                  else MaterialTheme.colorScheme.onSurface
+                Surface(
+                  onClick = {
+                    val txns = state.monthTransactions.filter { it.accountId == acc.id }
+                    onOpenDrillDown(
+                      acc.name,
+                      "Opening ${BudgetMathEngine.formatRupees(accSummary.openingBalancePaise)} · Spent ${BudgetMathEngine.formatRupees(accSummary.spentPaise)}",
+                      txns,
+                    )
+                  },
+                  shape = RoundedCornerShape(12.dp),
+                  color = leakColors.surfaceRaised,
+                  border = BorderStroke(1.dp, leakColors.border),
+                ) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                      Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(acc.name, style = MaterialTheme.typography.titleMedium)
+                        if (acc.isPrimary) {
+                          Spacer(Modifier.width(6.dp))
+                          Text(
+                            "PRIMARY",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = leakColors.mint,
+                          )
+                        }
+                      }
+                      val carriedTag = if (accSummary.isCarriedForward) " (carried)" else ""
+                      val transferInfo =
+                        buildString {
+                          if (accSummary.transferInPaise > 0L) {
+                            append(" · +${BudgetMathEngine.formatRupees(accSummary.transferInPaise)} in")
+                          }
+                          if (accSummary.transferOutPaise > 0L) {
+                            append(" · -${BudgetMathEngine.formatRupees(accSummary.transferOutPaise)} out")
+                          }
+                        }
+                      Text(
+                        text =
+                          "Start ${BudgetMathEngine.formatRupees(accSummary.openingBalancePaise)}$carriedTag · Paid ${BudgetMathEngine.formatRupees(accSummary.spentPaise)}$transferInfo",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      )
+                    }
+                    Text(
+                      text = BudgetMathEngine.formatRupees(accSummary.currentBalancePaise),
+                      style = LedgerMonoAmountStyle,
+                      color = balColor,
+                    )
+                  }
+                }
+              }
+            }
+
+            if (state.totalPaidByOtherBanksForPrimaryPaise > 0L) {
+              Spacer(Modifier.height(10.dp))
+              val otherBreakdown =
+                state.accountBalances
+                  .filter { !it.account.isPrimary && it.paidForPrimaryPaise > 0L }
+                  .joinToString(" · ") {
+                    "${it.account.name}: ${BudgetMathEngine.formatRupees(it.paidForPrimaryPaise)}"
+                  }
+              Surface(
+                onClick = {
+                  val coveredTxns =
+                    state.monthTransactions.filter { tx ->
+                      val acc = accountMap[tx.accountId]
+                      tx.paidForPrimary && acc != null && !acc.isPrimary
+                    }
+                  onOpenDrillDown(
+                    "Paid via Other Banks for Primary",
+                    "Total to settle back: ${BudgetMathEngine.formatRupees(state.totalPaidByOtherBanksForPrimaryPaise)}",
+                    coveredTxns,
+                  )
+                },
+                shape = RoundedCornerShape(12.dp),
+                color = leakColors.amberContainer.copy(alpha = 0.55f),
+                border = BorderStroke(1.dp, leakColors.amber.copy(alpha = 0.55f)),
+                modifier = Modifier.fillMaxWidth().testTag("other_bank_for_primary_card"),
+              ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Text(
+                      "Paid by other banks for Primary",
+                      style = MaterialTheme.typography.labelLarge,
+                      color = leakColors.amber,
+                    )
+                    Text(
+                      BudgetMathEngine.formatRupees(state.totalPaidByOtherBanksForPrimaryPaise),
+                      style = LedgerMonoAmountStyle,
+                      color = leakColors.amber,
+                    )
+                  }
+                  if (otherBreakdown.isNotBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                      otherBreakdown,
+                      style = MaterialTheme.typography.bodyMedium,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                }
+              }
+            }
+
+            if (state.monthTransfers.isNotEmpty()) {
+              Spacer(Modifier.height(10.dp))
+              Text(
+                "BANK TRANSFERS (${state.monthTransfers.size})",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              Spacer(Modifier.height(6.dp))
+              Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                state.monthTransfers.take(5).forEach { tr ->
+                  val fromName = accountMap[tr.fromAccountId]?.name ?: "Account"
+                  val toName = accountMap[tr.toAccountId]?.name ?: "Account"
+                  Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = leakColors.surfaceRaised,
+                    border = BorderStroke(1.dp, leakColors.border),
+                  ) {
+                    Row(
+                      modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                      Icon(
+                        Icons.Filled.SwapHoriz,
+                        contentDescription = null,
+                        tint = leakColors.sky,
+                        modifier = Modifier.size(16.dp),
+                      )
+                      Spacer(Modifier.width(8.dp))
+                      Column(modifier = Modifier.weight(1f)) {
+                        Text("$fromName → $toName", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        val detail =
+                          buildString {
+                            append(LedgerDateUtils.formatDateTimeShort(tr.timestampMillis))
+                            if (tr.note.isNotBlank()) append(" · ${tr.note}")
+                          }
+                        Text(
+                          detail,
+                          style = MaterialTheme.typography.labelSmall,
+                          color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                      }
+                      Text(
+                        BudgetMathEngine.formatRupees(tr.amountPaise),
+                        style = LedgerMonoAmountStyle,
+                        color = leakColors.sky,
+                      )
+                      IconButton(onClick = { onDeleteTransfer(tr.id) }) {
+                        Icon(
+                          Icons.Filled.DeleteOutline,
+                          contentDescription = "Delete transfer",
+                          tint = leakColors.mutedText,
+                          modifier = Modifier.size(18.dp),
+                        )
+                      }
+                    }
+                  }
+                }
+              }
             }
           }
         }
@@ -408,6 +670,7 @@ fun TodayScreen(
           TransactionRow(
             transaction = tx,
             category = categoryMap[tx.categoryId],
+            account = accountMap[tx.accountId],
             incomePaise = incomePaise,
             workHoursPerMonth = workHours,
             onDelete = { onDeleteTransaction(tx.id) },
@@ -415,6 +678,27 @@ fun TodayScreen(
         }
       }
     }
+  }
+
+  if (showTransferDialog && state.bankAccounts.size >= 2) {
+    TransferMoneyDialog(
+      bankAccounts = state.bankAccounts,
+      onDismiss = { showTransferDialog = false },
+      onConfirm = { fromId, toId, amountPaise, note ->
+        onLogTransfer(fromId, toId, amountPaise, note)
+        showTransferDialog = false
+      },
+    )
+  }
+
+  if (showAddBankDialog) {
+    AddBankAccountDialog(
+      onDismiss = { showAddBankDialog = false },
+      onConfirm = { name, isPrimary, openingBalancePaise ->
+        onAddBankAccount(name, isPrimary, openingBalancePaise)
+        showAddBankDialog = false
+      },
+    )
   }
 }
 

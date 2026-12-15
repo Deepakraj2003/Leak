@@ -1,7 +1,10 @@
 package com.example
 
+import com.example.data.model.AccountTransferEntity
+import com.example.data.model.BankAccountEntity
 import com.example.data.model.CategoryAllocationEntity
 import com.example.data.model.CategoryEntity
+import com.example.data.model.MonthlyAccountBalanceEntity
 import com.example.data.model.MonthlyConfigEntity
 import com.example.data.model.SpendTag
 import com.example.data.model.TransactionEntity
@@ -153,5 +156,91 @@ class LeakDomainTests {
     assertEquals(1L, review.biggestLeakCategoryId)
     assertEquals(250_000L, review.biggestLeakPaise)
     assertTrue(review.recommendedActionText.contains("Trim Dining & Tea"))
+  }
+
+  @Test
+  fun `bank account balances carry forward across months and reflect transfers`() {
+    val accounts =
+      listOf(
+        BankAccountEntity(id = 1L, name = "Primary Spend", isPrimary = true, sortOrder = 0),
+        BankAccountEntity(id = 2L, name = "Savings Bank", isPrimary = false, sortOrder = 1),
+        BankAccountEntity(id = 3L, name = "Reserve Bank", isPrimary = false, sortOrder = 2),
+      )
+    val opening =
+      listOf(
+        MonthlyAccountBalanceEntity("2026-11", accountId = 1L, openingBalancePaise = 1_000_000L),
+        MonthlyAccountBalanceEntity("2026-11", accountId = 2L, openingBalancePaise = 2_000_000L),
+        MonthlyAccountBalanceEntity("2026-11", accountId = 3L, openingBalancePaise = 500_000L),
+      )
+    val now = System.currentTimeMillis()
+    val txns =
+      listOf(
+        TransactionEntity(
+          id = 1L,
+          amountPaise = 200_000L,
+          categoryId = 1L,
+          accountId = 1L,
+          paidForPrimary = false,
+          tag = SpendTag.NEED,
+          merchantName = "Groceries",
+          timestampMillis = now,
+          yearMonth = "2026-11",
+        ),
+        TransactionEntity(
+          id = 2L,
+          amountPaise = 150_000L,
+          categoryId = 1L,
+          accountId = 2L,
+          paidForPrimary = true,
+          tag = SpendTag.NEED,
+          merchantName = "Pharmacy",
+          timestampMillis = now,
+          yearMonth = "2026-12",
+        ),
+        TransactionEntity(
+          id = 3L,
+          amountPaise = 50_000L,
+          categoryId = 1L,
+          accountId = 2L,
+          paidForPrimary = false,
+          tag = SpendTag.WANT,
+          merchantName = "Book",
+          timestampMillis = now,
+          yearMonth = "2026-12",
+        ),
+      )
+    val transfers =
+      listOf(
+        AccountTransferEntity(
+          id = 1L,
+          fromAccountId = 3L,
+          toAccountId = 1L,
+          amountPaise = 100_000L,
+          note = "Top up primary",
+          timestampMillis = now,
+          yearMonth = "2026-12",
+        )
+      )
+
+    val decSummaries =
+      BudgetMathEngine.buildAccountBalances(
+        yearMonth = "2026-12",
+        accounts = accounts,
+        allOpeningBalances = opening,
+        allTransactions = txns,
+        allTransfers = transfers,
+      )
+    assertEquals(3, decSummaries.size)
+    // Account 1 carried forward ₹10,000 - ₹2,000 = ₹8,000 + ₹1,000 transfer in = ₹9,000
+    assertEquals(800_000L, decSummaries[0].openingBalancePaise)
+    assertTrue(decSummaries[0].isCarriedForward)
+    assertEquals(900_000L, decSummaries[0].currentBalancePaise)
+    // Account 2 carried forward ₹20,000 - ₹2,000 spent = ₹18,000; ₹1,500 paid for Primary
+    assertEquals(2_000_000L, decSummaries[1].openingBalancePaise)
+    assertEquals(1_800_000L, decSummaries[1].currentBalancePaise)
+    assertEquals(150_000L, decSummaries[1].paidForPrimaryPaise)
+    // Account 3 carried forward ₹5,000 - ₹1,000 transfer out = ₹4,000
+    assertEquals(500_000L, decSummaries[2].openingBalancePaise)
+    assertEquals(400_000L, decSummaries[2].currentBalancePaise)
   }
 }

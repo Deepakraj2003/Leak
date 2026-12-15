@@ -1,10 +1,13 @@
 package com.example.data.repo
 
 import com.example.data.db.LeakDao
+import com.example.data.model.AccountTransferEntity
 import com.example.data.model.AlertStatus
+import com.example.data.model.BankAccountEntity
 import com.example.data.model.CapturedAlertEntity
 import com.example.data.model.CategoryAllocationEntity
 import com.example.data.model.CategoryEntity
+import com.example.data.model.MonthlyAccountBalanceEntity
 import com.example.data.model.MonthlyConfigEntity
 import com.example.data.model.RecurringRuleEntity
 import com.example.data.model.SpendTag
@@ -24,6 +27,9 @@ class LeakRepository(
   private val onDataMutated: suspend () -> Unit = {},
 ) {
 
+  val bankAccounts: Flow<List<BankAccountEntity>> = dao.observeBankAccounts()
+  val allAccountBalances: Flow<List<MonthlyAccountBalanceEntity>> = dao.observeAllAccountBalances()
+  val allTransfers: Flow<List<AccountTransferEntity>> = dao.observeAllTransfers()
   val categories: Flow<List<CategoryEntity>> = dao.observeCategories()
   val allMonthlyConfigs: Flow<List<MonthlyConfigEntity>> = dao.observeAllMonthlyConfigs()
   val allAllocations: Flow<List<CategoryAllocationEntity>> = dao.observeAllAllocations()
@@ -40,63 +46,135 @@ class LeakRepository(
   fun observeAllocations(yearMonth: String): Flow<List<CategoryAllocationEntity>> =
     dao.observeAllocations(yearMonth)
 
+  fun observeAccountBalances(yearMonth: String): Flow<List<MonthlyAccountBalanceEntity>> =
+    dao.observeAccountBalances(yearMonth)
+
   fun observeTransactionsForMonth(yearMonth: String): Flow<List<TransactionEntity>> =
     dao.observeTransactionsForMonth(yearMonth)
 
   fun observeDueWorthIt(nowMillis: Long = System.currentTimeMillis()): Flow<List<TransactionEntity>> =
     dao.observeDueWorthItTransactions(nowMillis)
 
-  suspend fun ensureStarterCategoriesIfEmpty(): List<CategoryEntity> {
-    val existing = dao.getAllCategories()
-    if (existing.isNotEmpty()) return existing
-    val starters =
-      listOf(
-        CategoryEntity(
-          name = "Rent & Bills",
-          iconKey = "home",
-          colorHex = 0xFF34D399L,
-          sortOrder = 0,
-        ),
-        CategoryEntity(
-          name = "Groceries",
-          iconKey = "shopping_basket",
-          colorHex = 0xFF38BDF8L,
-          sortOrder = 1,
-        ),
-        CategoryEntity(
-          name = "Dining & Tea",
-          iconKey = "restaurant",
-          colorHex = 0xFFFBBF24L,
-          sortOrder = 2,
-        ),
-        CategoryEntity(
-          name = "Transport & Fuel",
-          iconKey = "directions_car",
-          colorHex = 0xFFA78BFAL,
-          sortOrder = 3,
-        ),
-        CategoryEntity(
-          name = "Shopping & Impulse",
-          iconKey = "shopping_bag",
-          colorHex = 0xFFFB7185L,
-          sortOrder = 4,
-        ),
-        CategoryEntity(
-          name = "Health & Care",
-          iconKey = "favorite",
-          colorHex = 0xFF2DD4BFL,
-          sortOrder = 5,
-        ),
-        CategoryEntity(
-          name = "Savings & SIP",
-          iconKey = "savings",
-          colorHex = 0xFF10B981L,
-          sortOrder = 6,
-          isSavingsEnvelope = true,
-        ),
+  suspend fun ensureStarterDataIfEmpty() {
+    if (dao.getAllBankAccounts().isEmpty()) {
+      val starters =
+        listOf(
+          BankAccountEntity(name = "Primary Spend", isPrimary = true, sortOrder = 0),
+          BankAccountEntity(name = "Bank Account 2", isPrimary = false, sortOrder = 1),
+          BankAccountEntity(name = "Bank Account 3", isPrimary = false, sortOrder = 2),
+        )
+      dao.insertBankAccounts(starters)
+    }
+    if (dao.getAllCategories().isEmpty()) {
+      val starters =
+        listOf(
+          CategoryEntity(name = "Home & Rent", iconKey = "home", colorHex = 0xFF34D399L, sortOrder = 0),
+          CategoryEntity(name = "Food & Dining", iconKey = "restaurant", colorHex = 0xFFFBBF24L, sortOrder = 1),
+          CategoryEntity(name = "Groceries", iconKey = "shopping_basket", colorHex = 0xFF38BDF8L, sortOrder = 2),
+          CategoryEntity(name = "Transportation", iconKey = "directions_car", colorHex = 0xFFA78BFAL, sortOrder = 3),
+          CategoryEntity(name = "Utilities", iconKey = "wallet", colorHex = 0xFF2DD4BFL, sortOrder = 4),
+          CategoryEntity(name = "Health & Care", iconKey = "favorite", colorHex = 0xFFFB7185L, sortOrder = 5),
+          CategoryEntity(name = "Personal & Snacks", iconKey = "shopping_bag", colorHex = 0xFFF472B6L, sortOrder = 6),
+          CategoryEntity(name = "Emergency & Savings", iconKey = "savings", colorHex = 0xFF10B981L, sortOrder = 7, isSavingsEnvelope = true),
+        )
+      dao.insertCategories(starters)
+    }
+  }
+
+  suspend fun renameBankAccount(accountId: Long, newName: String) {
+    val trimmed = newName.trim()
+    if (trimmed.isNotEmpty()) {
+      dao.updateBankAccountName(accountId, trimmed)
+      onDataMutated()
+    }
+  }
+
+  suspend fun addBankAccount(
+    name: String,
+    isPrimary: Boolean = false,
+    openingBalancePaise: Long = 0L,
+    yearMonth: String = LedgerDateUtils.currentYearMonth(),
+  ): Long {
+    val trimmed = name.trim()
+    if (trimmed.isEmpty()) return 0L
+    val existing = dao.getAllBankAccounts()
+    val newId =
+      dao.upsertBankAccount(
+        BankAccountEntity(
+          name = trimmed,
+          isPrimary = isPrimary,
+          sortOrder = existing.size,
+        )
       )
-    dao.insertCategories(starters)
-    return dao.getAllCategories()
+    if (isPrimary) {
+      dao.setPrimaryBankAccount(newId)
+    }
+    if (openingBalancePaise > 0L) {
+      dao.upsertAccountBalances(
+        listOf(
+          MonthlyAccountBalanceEntity(
+            yearMonth = yearMonth,
+            accountId = newId,
+            openingBalancePaise = openingBalancePaise,
+          )
+        )
+      )
+    }
+    onDataMutated()
+    return newId
+  }
+
+  suspend fun archiveBankAccount(accountId: Long): Boolean {
+    val active = dao.getAllBankAccounts().filter { !it.isArchived }
+    val target = active.firstOrNull { it.id == accountId } ?: return false
+    if (active.size <= 1 || target.isPrimary) return false
+    dao.archiveBankAccount(accountId)
+    onDataMutated()
+    return true
+  }
+
+  suspend fun logTransfer(
+    fromAccountId: Long,
+    toAccountId: Long,
+    amountPaise: Long,
+    note: String = "",
+    timestampMillis: Long = System.currentTimeMillis(),
+  ): Long {
+    if (fromAccountId == toAccountId || amountPaise <= 0L) return 0L
+    val id =
+      dao.insertTransfer(
+        AccountTransferEntity(
+          fromAccountId = fromAccountId,
+          toAccountId = toAccountId,
+          amountPaise = amountPaise,
+          note = note.trim(),
+          timestampMillis = timestampMillis,
+          yearMonth = LedgerDateUtils.yearMonthFromMillis(timestampMillis),
+        )
+      )
+    onDataMutated()
+    return id
+  }
+
+  suspend fun deleteTransfer(id: Long) {
+    dao.deleteTransferById(id)
+    onDataMutated()
+  }
+
+  suspend fun saveMonthlyAccountBalances(
+    yearMonth: String,
+    balances: Map<Long, Long>,
+  ) {
+    val list =
+      balances.map { (accId, openingPaise) ->
+        MonthlyAccountBalanceEntity(
+          yearMonth = yearMonth,
+          accountId = accId,
+          openingBalancePaise = openingPaise.coerceAtLeast(0L),
+        )
+      }
+    dao.upsertAccountBalances(list)
+    onDataMutated()
   }
 
   suspend fun saveMonthlyPlan(
@@ -104,6 +182,7 @@ class LeakRepository(
     incomePaise: Long,
     workHoursPerMonth: Int,
     allocations: Map<Long, Long>,
+    accountOpeningBalances: Map<Long, Long> = emptyMap(),
   ) {
     dao.upsertMonthlyConfig(
       MonthlyConfigEntity(
@@ -121,7 +200,11 @@ class LeakRepository(
         )
       }
     dao.upsertAllocations(entities)
-    onDataMutated()
+    if (accountOpeningBalances.isNotEmpty()) {
+      saveMonthlyAccountBalances(yearMonth, accountOpeningBalances)
+    } else {
+      onDataMutated()
+    }
   }
 
   suspend fun copyPreviousPlanToMonth(targetYearMonth: String): Boolean {
@@ -153,6 +236,8 @@ class LeakRepository(
   suspend fun logTransaction(
     amountPaise: Long,
     categoryId: Long,
+    accountId: Long,
+    paidForPrimary: Boolean,
     tag: SpendTag,
     merchantName: String,
     note: String = "",
@@ -166,6 +251,8 @@ class LeakRepository(
         TransactionEntity(
           amountPaise = amountPaise,
           categoryId = categoryId,
+          accountId = accountId,
+          paidForPrimary = paidForPrimary,
           tag = tag,
           merchantName = merchantName.trim().ifBlank { "Cash / UPI" },
           note = note.trim(),
@@ -223,11 +310,13 @@ class LeakRepository(
     return unlocked.size
   }
 
-  suspend fun resolveWishlistBuy(item: WishlistItemEntity) {
+  suspend fun resolveWishlistBuy(item: WishlistItemEntity, accountId: Long, paidForPrimary: Boolean) {
     dao.updateWishlistStatus(item.id, WishlistStatus.BOUGHT)
     logTransaction(
       amountPaise = item.amountPaise,
       categoryId = item.categoryId,
+      accountId = accountId,
+      paidForPrimary = paidForPrimary,
       tag = item.intendedTag,
       merchantName = item.title,
       note = "Bought after ${item.waitHours}h cooling-off",
@@ -276,6 +365,8 @@ class LeakRepository(
   suspend fun confirmAlert(
     alert: CapturedAlertEntity,
     categoryId: Long,
+    accountId: Long,
+    paidForPrimary: Boolean,
     tag: SpendTag,
     merchantOverride: String = alert.parsedMerchant,
   ) {
@@ -283,6 +374,8 @@ class LeakRepository(
     logTransaction(
       amountPaise = alert.parsedAmountPaise,
       categoryId = categoryId,
+      accountId = accountId,
+      paidForPrimary = paidForPrimary,
       tag = tag,
       merchantName = merchantOverride,
       note = "Auto-captured from alert",
@@ -293,6 +386,11 @@ class LeakRepository(
 
   suspend fun dismissAlert(alertId: Long) {
     dao.updateAlertStatus(alertId, AlertStatus.DISMISSED)
+  }
+
+  suspend fun pruneOldResolvedAlerts(nowMillis: Long = System.currentTimeMillis()) {
+    val fourteenDaysAgo = nowMillis - 14L * 24L * 60L * 60L * 1000L
+    dao.pruneOldResolvedAlerts(fourteenDaysAgo)
   }
 
   suspend fun saveRecurringRule(rule: RecurringRuleEntity): Long {
@@ -309,12 +407,18 @@ class LeakRepository(
     val currentYm = LedgerDateUtils.currentYearMonth(nowMillis)
     val today = LedgerDateUtils.dayOfMonth(nowMillis)
     val active = dao.getActiveRecurringRules()
+    val accounts = dao.getAllBankAccounts()
+    val primaryId = accounts.firstOrNull { it.isPrimary }?.id ?: 1L
     var count = 0
     for (rule in active) {
       if (rule.lastPostedYearMonth != currentYm && today >= rule.dayOfMonth) {
+        val accId = rule.accountId.takeIf { id -> accounts.any { it.id == id } } ?: primaryId
+        val isPrimary = accounts.firstOrNull { it.id == accId }?.isPrimary ?: true
         logTransaction(
           amountPaise = rule.amountPaise,
           categoryId = rule.categoryId,
+          accountId = accId,
+          paidForPrimary = !isPrimary,
           tag = rule.tag,
           merchantName = rule.title,
           note = "Recurring entry",
@@ -367,7 +471,6 @@ class LeakRepository(
     }
     val nextYm = LedgerDateUtils.nextYearMonth(LedgerDateUtils.currentYearMonth())
     val currentYm = LedgerDateUtils.currentYearMonth()
-    // Ensure next month has allocations cloned if not yet initialized
     val nextAllocs = dao.observeAllocations(nextYm).first()
     val baseAllocs =
       if (nextAllocs.isNotEmpty()) nextAllocs

@@ -3,6 +3,7 @@ package com.example
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -78,11 +79,27 @@ class MainActivity : ComponentActivity() {
 
     setContent {
       val widthSizeClass = calculateWindowSizeClass(this).widthSizeClass
-      LeakTheme {
+      val vm: LeakViewModel = viewModel()
+      val uiState by vm.uiState.collectAsStateWithLifecycle()
+      val isDark = uiState.settings.useDarkTheme
+
+      LaunchedEffect(isDark) {
+        enableEdgeToEdge(
+          statusBarStyle =
+            if (isDark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+          navigationBarStyle =
+            if (isDark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+        )
+      }
+
+      LeakTheme(darkTheme = isDark) {
         LeakAppRoot(
           isWideScreen = widthSizeClass != WindowWidthSizeClass.Compact,
           pendingNavTarget = pendingNavTarget,
           onConsumedNavTarget = { pendingNavTarget = null },
+          viewModel = vm,
         )
       }
     }
@@ -137,6 +154,9 @@ fun LeakAppRoot(
     GuidedSetupScreen(
       yearMonth = state.selectedYearMonth,
       categories = state.categories,
+      bankAccounts = state.bankAccounts,
+      onAddCategory = viewModel::addCategory,
+      onAddBankAccount = viewModel::addBankAccount,
       onCompleteSetup = viewModel::completeGuidedSetup,
     )
     return
@@ -243,6 +263,11 @@ fun LeakAppRoot(
               onOpenSettings = { showSettings = true },
               onOpenHabits = { currentTab = LeakTab.HABITS },
               onOpenBudget = { currentTab = LeakTab.BUDGET },
+              onToggleDailyBalances = viewModel::toggleShowDailyBalances,
+              onAddBankAccount = viewModel::addBankAccount,
+              onLogTransfer = viewModel::logTransfer,
+              onDeleteTransfer = viewModel::deleteTransfer,
+              onOpenDrillDown = viewModel::openDrillDown,
               onAnswerWorthIt = viewModel::answerWorthIt,
               onDeleteTransaction = viewModel::deleteTransaction,
             )
@@ -253,6 +278,11 @@ fun LeakAppRoot(
               onPreviousMonth = viewModel::previousMonth,
               onNextMonth = viewModel::nextMonth,
               onSaveBudget = viewModel::saveMonthlyBudget,
+              onSaveBankAccountsAndBalances = viewModel::saveBankAccountsAndBalances,
+              onAddBankAccount = viewModel::addBankAccount,
+              onArchiveBankAccount = viewModel::archiveBankAccount,
+              onLogTransfer = viewModel::logTransfer,
+              onDeleteTransfer = viewModel::deleteTransfer,
               onCopyPreviousMonth = viewModel::copyPreviousMonthPlan,
               onAddCategory = viewModel::addCategory,
               onOpenCategoryDetail = viewModel::openCategoryDetail,
@@ -286,12 +316,14 @@ fun LeakAppRoot(
   if (showQuickLog) {
     QuickLogSheet(
       categories = state.categories,
+      bankAccounts = state.bankAccounts,
       recentMerchants = state.recentMerchants,
       incomePaise = state.currentMonthConfig?.incomePaise ?: 0L,
       workHoursPerMonth = state.currentMonthConfig?.workHoursPerMonth ?: 160,
       impulseThresholdPaise = state.settings.impulseThresholdPaise,
       defaultWaitHours = state.settings.defaultWaitHours,
       onDismiss = { showQuickLog = false },
+      onAddCategory = viewModel::addCategory,
       onLogExpense = viewModel::logTransaction,
       onParkOnWishlist = viewModel::parkOnWishlist,
     )
@@ -301,6 +333,7 @@ fun LeakAppRoot(
     AlertInboxSheet(
       alerts = state.pendingAlerts,
       categories = state.categories,
+      bankAccounts = state.bankAccounts,
       onConfirmAlert = viewModel::confirmAlert,
       onDismissAlert = viewModel::dismissAlert,
       onOpenSettings = {
@@ -314,6 +347,8 @@ fun LeakAppRoot(
   if (showSettings) {
     SettingsAndBackupSheet(
       settings = state.settings,
+      onToggleDailyBalances = viewModel::toggleShowDailyBalances,
+      onToggleDarkTheme = viewModel::setUseDarkTheme,
       onSetImpulseThreshold = viewModel::setImpulseThresholdPaise,
       onSetDefaultWaitHours = viewModel::setDefaultWaitHours,
       onSetAutoCapture = viewModel::setAutoCaptureEnabled,
@@ -342,6 +377,7 @@ fun LeakAppRoot(
     TransactionDrillDownSheet(
       filter = drillFilter,
       categories = state.categories,
+      bankAccounts = state.bankAccounts,
       incomePaise = state.currentMonthConfig?.incomePaise ?: 0L,
       workHoursPerMonth = state.currentMonthConfig?.workHoursPerMonth ?: 160,
       onDeleteTransaction = viewModel::deleteTransaction,

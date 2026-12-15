@@ -22,6 +22,8 @@ data class UserSettings(
   val defaultWaitHours: Int = 48,
   val autoCaptureEnabled: Boolean = true,
   val sundayReminderEnabled: Boolean = true,
+  val showDailyBalances: Boolean = true,
+  val useDarkTheme: Boolean = false,
   val backupTreeUri: String? = null,
   val lastBackupMillis: Long? = null,
 )
@@ -38,6 +40,8 @@ class SettingsRepository(private val context: Context) {
         defaultWaitHours = prefs[KEY_DEFAULT_WAIT_HOURS] ?: 48,
         autoCaptureEnabled = prefs[KEY_AUTO_CAPTURE_ENABLED] ?: true,
         sundayReminderEnabled = prefs[KEY_SUNDAY_REMINDER_ENABLED] ?: true,
+        showDailyBalances = prefs[KEY_SHOW_DAILY_BALANCES] ?: true,
+        useDarkTheme = prefs[KEY_USE_DARK_THEME] ?: false,
         backupTreeUri = prefs[KEY_BACKUP_TREE_URI],
         lastBackupMillis = prefs[KEY_LAST_BACKUP_MILLIS],
       )
@@ -87,6 +91,14 @@ class SettingsRepository(private val context: Context) {
     dataStore.edit { it[KEY_SUNDAY_REMINDER_ENABLED] = enabled }
   }
 
+  suspend fun setShowDailyBalances(show: Boolean) {
+    dataStore.edit { it[KEY_SHOW_DAILY_BALANCES] = show }
+  }
+
+  suspend fun setUseDarkTheme(dark: Boolean) {
+    dataStore.edit { it[KEY_USE_DARK_THEME] = dark }
+  }
+
   suspend fun setBackupTreeUri(uriString: String?) {
     dataStore.edit { prefs ->
       if (uriString == null) prefs.remove(KEY_BACKUP_TREE_URI)
@@ -104,6 +116,8 @@ class SettingsRepository(private val context: Context) {
     val KEY_DEFAULT_WAIT_HOURS = intPreferencesKey("default_wait_hours")
     val KEY_AUTO_CAPTURE_ENABLED = booleanPreferencesKey("auto_capture_enabled")
     val KEY_SUNDAY_REMINDER_ENABLED = booleanPreferencesKey("sunday_reminder_enabled")
+    val KEY_SHOW_DAILY_BALANCES = booleanPreferencesKey("show_daily_balances")
+    val KEY_USE_DARK_THEME = booleanPreferencesKey("use_dark_theme")
     val KEY_BACKUP_TREE_URI = stringPreferencesKey("backup_tree_uri")
     val KEY_LAST_BACKUP_MILLIS = longPreferencesKey("last_backup_millis")
     val KEY_DB_PASSPHRASE_BLOB = stringPreferencesKey("db_passphrase_blob")

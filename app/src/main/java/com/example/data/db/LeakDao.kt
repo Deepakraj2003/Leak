@@ -6,10 +6,13 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
+import com.example.data.model.AccountTransferEntity
 import com.example.data.model.AlertStatus
+import com.example.data.model.BankAccountEntity
 import com.example.data.model.CapturedAlertEntity
 import com.example.data.model.CategoryAllocationEntity
 import com.example.data.model.CategoryEntity
+import com.example.data.model.MonthlyAccountBalanceEntity
 import com.example.data.model.MonthlyConfigEntity
 import com.example.data.model.RecurringRuleEntity
 import com.example.data.model.SundayReviewEntity
@@ -21,6 +24,60 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface LeakDao {
+
+  @Query("SELECT * FROM bank_accounts WHERE isArchived = 0 ORDER BY isPrimary DESC, sortOrder ASC, id ASC")
+  fun observeBankAccounts(): Flow<List<BankAccountEntity>>
+
+  @Query("SELECT * FROM bank_accounts ORDER BY isPrimary DESC, sortOrder ASC, id ASC")
+  suspend fun getAllBankAccounts(): List<BankAccountEntity>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertBankAccounts(accounts: List<BankAccountEntity>): List<Long>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertBankAccount(account: BankAccountEntity): Long
+
+  @Query("UPDATE bank_accounts SET name = :name WHERE id = :id")
+  suspend fun updateBankAccountName(id: Long, name: String)
+
+  @Query("UPDATE bank_accounts SET isArchived = 1 WHERE id = :id")
+  suspend fun archiveBankAccount(id: Long)
+
+  @Query("UPDATE bank_accounts SET isPrimary = 0")
+  suspend fun clearPrimaryBankAccounts()
+
+  @Query("UPDATE bank_accounts SET isPrimary = 1 WHERE id = :id")
+  suspend fun markPrimaryBankAccount(id: Long)
+
+  @Transaction
+  suspend fun setPrimaryBankAccount(id: Long) {
+    clearPrimaryBankAccounts()
+    markPrimaryBankAccount(id)
+  }
+
+  @Query("SELECT * FROM monthly_account_balances WHERE yearMonth = :yearMonth")
+  fun observeAccountBalances(yearMonth: String): Flow<List<MonthlyAccountBalanceEntity>>
+
+  @Query("SELECT * FROM monthly_account_balances ORDER BY yearMonth ASC")
+  fun observeAllAccountBalances(): Flow<List<MonthlyAccountBalanceEntity>>
+
+  @Query("SELECT * FROM monthly_account_balances")
+  suspend fun getAllAccountBalances(): List<MonthlyAccountBalanceEntity>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertAccountBalances(balances: List<MonthlyAccountBalanceEntity>)
+
+  @Query("SELECT * FROM account_transfers ORDER BY timestampMillis DESC")
+  fun observeAllTransfers(): Flow<List<AccountTransferEntity>>
+
+  @Query("SELECT * FROM account_transfers ORDER BY timestampMillis DESC")
+  suspend fun getAllTransfers(): List<AccountTransferEntity>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertTransfer(transfer: AccountTransferEntity): Long
+
+  @Query("DELETE FROM account_transfers WHERE id = :id")
+  suspend fun deleteTransferById(id: Long)
 
   @Query("SELECT * FROM categories WHERE isArchived = 0 ORDER BY sortOrder ASC, id ASC")
   fun observeCategories(): Flow<List<CategoryEntity>>
@@ -83,9 +140,7 @@ interface LeakDao {
   @Query("DELETE FROM transactions WHERE id = :id")
   suspend fun deleteTransactionById(id: Long)
 
-  @Query(
-    "UPDATE transactions SET worthItStatus = :status WHERE id = :id"
-  )
+  @Query("UPDATE transactions SET worthItStatus = :status WHERE id = :id")
   suspend fun updateWorthItStatus(id: Long, status: WorthItStatus)
 
   @Query(
@@ -98,9 +153,7 @@ interface LeakDao {
   )
   suspend fun getDueWorthItTransactions(nowMillis: Long): List<TransactionEntity>
 
-  @Query(
-    "SELECT * FROM captured_alerts WHERE status = 'PENDING' ORDER BY receivedAtMillis DESC"
-  )
+  @Query("SELECT * FROM captured_alerts WHERE status = 'PENDING' ORDER BY receivedAtMillis DESC")
   fun observePendingAlerts(): Flow<List<CapturedAlertEntity>>
 
   @Query(
@@ -117,6 +170,9 @@ interface LeakDao {
   @Query("UPDATE captured_alerts SET status = :status WHERE id = :id")
   suspend fun updateAlertStatus(id: Long, status: AlertStatus)
 
+  @Query("DELETE FROM captured_alerts WHERE status != 'PENDING' AND receivedAtMillis < :olderThanMillis")
+  suspend fun pruneOldResolvedAlerts(olderThanMillis: Long)
+
   @Query("SELECT * FROM wishlist_items ORDER BY createdAtMillis DESC")
   fun observeWishlistItems(): Flow<List<WishlistItemEntity>>
 
@@ -129,9 +185,7 @@ interface LeakDao {
   @Query("UPDATE wishlist_items SET status = :status WHERE id = :id")
   suspend fun updateWishlistStatus(id: Long, status: WishlistStatus)
 
-  @Query(
-    "SELECT * FROM wishlist_items WHERE status = 'COOLING' AND unlockAtMillis <= :nowMillis"
-  )
+  @Query("SELECT * FROM wishlist_items WHERE status = 'COOLING' AND unlockAtMillis <= :nowMillis")
   suspend fun getUnlockedCoolingItems(nowMillis: Long): List<WishlistItemEntity>
 
   @Query("SELECT * FROM recurring_rules ORDER BY dayOfMonth ASC, id ASC")
@@ -181,6 +235,12 @@ interface LeakDao {
   @Query("DELETE FROM categories")
   suspend fun clearCategories()
 
+  @Query("DELETE FROM bank_accounts")
+  suspend fun clearBankAccounts()
+
+  @Query("DELETE FROM monthly_account_balances")
+  suspend fun clearAccountBalances()
+
   @Query("DELETE FROM wishlist_items")
   suspend fun clearWishlist()
 
@@ -193,8 +253,14 @@ interface LeakDao {
   @Query("DELETE FROM captured_alerts")
   suspend fun clearAlerts()
 
+  @Query("DELETE FROM account_transfers")
+  suspend fun clearTransfers()
+
   @Transaction
   suspend fun replaceAllFromBackup(
+    bankAccounts: List<BankAccountEntity>,
+    accountBalances: List<MonthlyAccountBalanceEntity>,
+    transfers: List<AccountTransferEntity>,
     categories: List<CategoryEntity>,
     configs: List<MonthlyConfigEntity>,
     allocations: List<CategoryAllocationEntity>,
@@ -203,13 +269,19 @@ interface LeakDao {
     recurringRules: List<RecurringRuleEntity>,
   ) {
     clearTransactions()
+    clearTransfers()
     clearAllocations()
     clearMonthlyConfigs()
+    clearAccountBalances()
+    clearBankAccounts()
     clearWishlist()
     clearRecurringRules()
     clearAlerts()
     clearSundayReviews()
     clearCategories()
+    if (bankAccounts.isNotEmpty()) insertBankAccounts(bankAccounts)
+    if (accountBalances.isNotEmpty()) upsertAccountBalances(accountBalances)
+    transfers.forEach { insertTransfer(it) }
     insertCategories(categories)
     configs.forEach { upsertMonthlyConfig(it) }
     upsertAllocations(allocations)

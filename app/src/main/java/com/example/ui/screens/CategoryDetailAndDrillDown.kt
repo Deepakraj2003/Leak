@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.data.model.BankAccountEntity
 import com.example.data.model.CategoryEntity
 import com.example.data.model.TransactionEntity
 import com.example.domain.BudgetMathEngine
@@ -249,6 +250,7 @@ fun CategoryDetailSheet(
 fun TransactionDrillDownSheet(
   filter: TransactionDrillDownFilter,
   categories: List<CategoryEntity>,
+  bankAccounts: List<BankAccountEntity>,
   incomePaise: Long,
   workHoursPerMonth: Int,
   onDeleteTransaction: (Long) -> Unit,
@@ -256,6 +258,7 @@ fun TransactionDrillDownSheet(
 ) {
   val leakColors = LocalLeakColors.current
   val categoryMap = categories.associateBy { it.id }
+  val accountMap = bankAccounts.associateBy { it.id }
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
   ModalBottomSheet(
@@ -315,6 +318,7 @@ fun TransactionDrillDownSheet(
             TransactionRow(
               transaction = tx,
               category = categoryMap[tx.categoryId],
+              account = accountMap[tx.accountId],
               incomePaise = incomePaise,
               workHoursPerMonth = workHoursPerMonth,
               onDelete = { onDeleteTransaction(tx.id) },

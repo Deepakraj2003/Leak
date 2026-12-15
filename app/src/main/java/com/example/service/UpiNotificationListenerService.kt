@@ -26,11 +26,12 @@ class UpiNotificationListenerService : NotificationListenerService() {
     val pkg = sbn.packageName ?: return
     if (pkg == packageName) return
 
+    // Battery optimization: quick synchronous filter before extracting extras or waking DB
     val extras = notification.extras ?: return
     val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
     val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
-    val text =
-      (bigText ?: extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()).orEmpty()
+    val text = (bigText ?: extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()).orEmpty()
+    if (title.isEmpty() && text.isEmpty()) return
 
     val parsed = UpiNotificationParser.parse(pkg, title, text) ?: return
 

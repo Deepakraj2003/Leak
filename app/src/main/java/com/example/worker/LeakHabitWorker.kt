@@ -3,6 +3,7 @@ package com.example.worker
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
@@ -25,8 +26,9 @@ class LeakHabitWorker(
     val settings = graph.settingsRepository.settingsFlow.first()
     val now = System.currentTimeMillis()
 
-    // 1. Recurring rules check
+    // 1. Recurring rules & storage maintenance
     repo.processDueRecurringRules(now)
+    repo.pruneOldResolvedAlerts(now)
 
     // 2. Cooling-off wishlist timer unlock check
     val newlyUnlocked = repo.refreshReadyWishlistItems(now)
@@ -101,9 +103,12 @@ object LeakScheduler {
   private const val WORK_NAME = "leak_habit_periodic_worker"
 
   fun schedulePeriodicHabits(context: Context) {
+    val constraints = Constraints.Builder().setRequiresBatteryNotLow(true).build()
     val request =
-      PeriodicWorkRequestBuilder<LeakHabitWorker>(6, TimeUnit.HOURS).build()
+      PeriodicWorkRequestBuilder<LeakHabitWorker>(24, TimeUnit.HOURS)
+        .setConstraints(constraints)
+        .build()
     WorkManager.getInstance(context.applicationContext)
-      .enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
+      .enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
   }
 }

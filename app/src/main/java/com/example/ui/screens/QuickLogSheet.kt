@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,10 +21,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.WorkHistory
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -52,9 +54,11 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.data.model.BankAccountEntity
 import com.example.data.model.CategoryEntity
 import com.example.data.model.SpendTag
 import com.example.domain.BudgetMathEngine
+import com.example.ui.components.AddCategoryDialog
 import com.example.ui.components.iconForKey
 import com.example.ui.theme.LedgerHeroNumberStyle
 import com.example.ui.theme.LedgerMonoAmountStyle
@@ -65,15 +69,19 @@ import kotlin.math.roundToLong
 @Composable
 fun QuickLogSheet(
   categories: List<CategoryEntity>,
+  bankAccounts: List<BankAccountEntity>,
   recentMerchants: List<String>,
   incomePaise: Long,
   workHoursPerMonth: Int,
   impulseThresholdPaise: Long,
   defaultWaitHours: Int,
   onDismiss: () -> Unit,
+  onAddCategory: (name: String, iconKey: String, colorHex: Long, isSavings: Boolean) -> Unit,
   onLogExpense: (
     amountPaise: Long,
     categoryId: Long,
+    accountId: Long,
+    paidForPrimary: Boolean,
     tag: SpendTag,
     merchant: String,
     note: String,
@@ -96,11 +104,22 @@ fun QuickLogSheet(
       categories.firstOrNull { !it.isSavingsEnvelope }?.id ?: categories.firstOrNull()?.id ?: 0L
     )
   }
+  var selectedAccountId by remember(bankAccounts) {
+    mutableStateOf(
+      bankAccounts.firstOrNull { it.isPrimary }?.id ?: bankAccounts.firstOrNull()?.id ?: 1L
+    )
+  }
+  var paidForPrimary by remember { mutableStateOf(true) }
   var selectedTag by remember { mutableStateOf(SpendTag.NEED) }
   var merchant by remember { mutableStateOf("") }
   var note by remember { mutableStateOf("") }
   var showImpulseGate by remember { mutableStateOf(false) }
+  var showAddCategoryDialog by remember { mutableStateOf(false) }
   var chosenWaitHours by remember { mutableIntStateOf(defaultWaitHours) }
+
+  val selectedAccount = bankAccounts.firstOrNull { it.id == selectedAccountId }
+  val isNonPrimarySelected = selectedAccount != null && !selectedAccount.isPrimary
+  val effectivePaidForPrimary = isNonPrimarySelected && paidForPrimary
 
   val amountPaise =
     ((rawAmount.toDoubleOrNull() ?: 0.0) * 100.0).roundToLong().coerceAtLeast(0L)
@@ -120,7 +139,7 @@ fun QuickLogSheet(
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       if (showImpulseGate) {
-        // Cooling-off Impulse Gate (> ₹1,500 Want / Waste)
+        // Cooling-off Impulse Gate
         Row(verticalAlignment = Alignment.CenterVertically) {
           Icon(
             imageVector = Icons.Filled.HourglassTop,
@@ -189,12 +208,20 @@ fun QuickLogSheet(
         }
         OutlinedButton(
           onClick = {
-            onLogExpense(amountPaise, selectedCategoryId, selectedTag, merchant, note)
+            onLogExpense(
+              amountPaise,
+              selectedCategoryId,
+              selectedAccountId,
+              effectivePaidForPrimary,
+              selectedTag,
+              merchant,
+              note,
+            )
             onDismiss()
           },
           modifier = Modifier.fillMaxWidth().height(48.dp).testTag("override_impulse_button"),
         ) {
-          Text("Not an impulse — Log anyway")
+          Text("Already bought — Log now")
         }
         TextButton(
           onClick = { showImpulseGate = false },
@@ -254,7 +281,7 @@ fun QuickLogSheet(
           }
         }
 
-        // Tap 2: Category Picker
+        // Category Picker + "+ New" chip
         LazyRow(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           contentPadding = PaddingValues(vertical = 2.dp),
@@ -290,9 +317,108 @@ fun QuickLogSheet(
               }
             }
           }
+          item {
+            Surface(
+              onClick = { showAddCategoryDialog = true },
+              shape = RoundedCornerShape(12.dp),
+              color = leakColors.surfaceRaised,
+              border = BorderStroke(1.dp, leakColors.mint.copy(alpha = 0.6f)),
+              modifier = Modifier.minimumInteractiveComponentSize().testTag("quick_log_add_category"),
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.Add,
+                  contentDescription = "Add category",
+                  tint = leakColors.mint,
+                  modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                  text = "New",
+                  style = MaterialTheme.typography.labelLarge,
+                  color = leakColors.mint,
+                )
+              }
+            }
+          }
         }
 
-        // Tap 3: Need / Want / Waste Tag
+        // Bank Account Picker
+        if (bankAccounts.isNotEmpty()) {
+          LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(vertical = 2.dp),
+          ) {
+            items(bankAccounts, key = { it.id }) { acc ->
+              val selected = acc.id == selectedAccountId
+              Surface(
+                onClick = { selectedAccountId = acc.id },
+                shape = RoundedCornerShape(12.dp),
+                color = if (selected) leakColors.mintContainer else leakColors.surfaceRaised,
+                border = BorderStroke(1.dp, if (selected) leakColors.mint else leakColors.border),
+                modifier = Modifier.minimumInteractiveComponentSize().testTag("quick_bank_${acc.id}"),
+              ) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Icon(
+                    imageVector = Icons.Filled.AccountBalance,
+                    contentDescription = acc.name,
+                    tint = if (selected) leakColors.mint else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(15.dp),
+                  )
+                  Spacer(Modifier.width(6.dp))
+                  Text(
+                    text = acc.name,
+                    style = MaterialTheme.typography.labelLarge,
+                    color =
+                      if (selected) leakColors.mint else MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+            }
+          }
+
+          if (isNonPrimarySelected) {
+            Surface(
+              onClick = { paidForPrimary = !paidForPrimary },
+              shape = RoundedCornerShape(12.dp),
+              color =
+                if (paidForPrimary) leakColors.amberContainer.copy(alpha = 0.45f)
+                else leakColors.surfaceRaised,
+              border =
+                BorderStroke(
+                  1.dp,
+                  if (paidForPrimary) leakColors.amber else leakColors.border,
+                ),
+              modifier = Modifier.fillMaxWidth().testTag("paid_for_primary_toggle"),
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Checkbox(
+                  checked = paidForPrimary,
+                  onCheckedChange = { paidForPrimary = it },
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                  text = "Paid on behalf of Primary account (track to repay)",
+                  style = MaterialTheme.typography.bodyMedium,
+                  color =
+                    if (paidForPrimary) leakColors.amber
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
+          }
+        }
+
+        // Need / Want / Waste Tag
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           SpendTag.entries.forEach { tag ->
             val selected = tag == selectedTag
@@ -427,7 +553,15 @@ fun QuickLogSheet(
             if (selectedTag != SpendTag.NEED && amountPaise > impulseThresholdPaise) {
               showImpulseGate = true
             } else {
-              onLogExpense(amountPaise, selectedCategoryId, selectedTag, merchant, note)
+              onLogExpense(
+                amountPaise,
+                selectedCategoryId,
+                selectedAccountId,
+                effectivePaidForPrimary,
+                selectedTag,
+                merchant,
+                note,
+              )
               onDismiss()
             }
           },
@@ -451,5 +585,15 @@ fun QuickLogSheet(
         }
       }
     }
+  }
+
+  if (showAddCategoryDialog) {
+    AddCategoryDialog(
+      onDismiss = { showAddCategoryDialog = false },
+      onConfirm = { name, iconKey, colorHex, isSavings ->
+        onAddCategory(name, iconKey, colorHex, isSavings)
+        showAddCategoryDialog = false
+      },
+    )
   }
 }

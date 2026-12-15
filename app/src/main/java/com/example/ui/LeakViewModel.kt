@@ -5,9 +5,12 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.LeakAppGraph
+import com.example.data.model.AccountTransferEntity
+import com.example.data.model.BankAccountEntity
 import com.example.data.model.CapturedAlertEntity
 import com.example.data.model.CategoryAllocationEntity
 import com.example.data.model.CategoryEntity
+import com.example.data.model.MonthlyAccountBalanceEntity
 import com.example.data.model.MonthlyConfigEntity
 import com.example.data.model.RecurringRuleEntity
 import com.example.data.model.SpendTag
@@ -16,6 +19,7 @@ import com.example.data.model.TransactionEntity
 import com.example.data.model.WishlistItemEntity
 import com.example.data.model.WorthItStatus
 import com.example.data.prefs.UserSettings
+import com.example.domain.AccountBalanceSummary
 import com.example.domain.BudgetMathEngine
 import com.example.domain.CategoryBudgetSummary
 import com.example.domain.LedgerDateUtils
@@ -47,6 +51,12 @@ data class LeakUiState(
   val settings: UserSettings = UserSettings(),
   val selectedYearMonth: String = LedgerDateUtils.currentYearMonth(),
   val currentMonthConfig: MonthlyConfigEntity? = null,
+  val bankAccounts: List<BankAccountEntity> = emptyList(),
+  val accountOpeningBalances: List<MonthlyAccountBalanceEntity> = emptyList(),
+  val accountBalances: List<AccountBalanceSummary> = emptyList(),
+  val monthTransfers: List<AccountTransferEntity> = emptyList(),
+  val allTransfers: List<AccountTransferEntity> = emptyList(),
+  val totalPaidByOtherBanksForPrimaryPaise: Long = 0L,
   val categories: List<CategoryEntity> = emptyList(),
   val allocations: List<CategoryAllocationEntity> = emptyList(),
   val allAllocations: List<CategoryAllocationEntity> = emptyList(),
@@ -90,7 +100,7 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
 
   init {
     viewModelScope.launch {
-      repo.ensureStarterCategoriesIfEmpty()
+      repo.ensureStarterDataIfEmpty()
       repo.refreshReadyWishlistItems()
       repo.processDueRecurringRules()
       initialized.value = true
@@ -108,6 +118,9 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
   private val monthAllocationsFlow =
     selectedYearMonth.flatMapLatest { ym -> repo.observeAllocations(ym) }
 
+  private val monthAccountBalancesFlow =
+    selectedYearMonth.flatMapLatest { ym -> repo.observeAccountBalances(ym) }
+
   private val coreDataFlow =
     combine(
       settingsRepo.settingsFlow,
@@ -117,6 +130,16 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
       repo.categories,
     ) { settings, ym, config, prevConfig, categories ->
       CoreBundle(settings, ym, config, prevConfig, categories)
+    }
+
+  private val accountDataFlow =
+    combine(
+      repo.bankAccounts,
+      monthAccountBalancesFlow,
+      repo.allAccountBalances,
+      repo.allTransfers,
+    ) { accounts, monthBalances, allBalances, transfers ->
+      AccountBundle(accounts, monthBalances, allBalances, transfers)
     }
 
   private val ledgerDataFlow =
@@ -150,8 +173,9 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
     }
 
   val uiState: StateFlow<LeakUiState> =
-    combine(coreDataFlow, ledgerDataFlow, habitDataFlow, uiModalFlow) {
+    combine(coreDataFlow, accountDataFlow, ledgerDataFlow, habitDataFlow, uiModalFlow) {
         core,
+        accountBundle,
         ledger,
         habit,
         modals ->
@@ -159,6 +183,7 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
         val prevYm = LedgerDateUtils.previousYearMonth(ym)
         val monthTxns = ledger.allTransactions.filter { it.yearMonth == ym }
         val prevMonthTxns = ledger.allTransactions.filter { it.yearMonth == prevYm }
+        val monthTransfers = accountBundle.allTransfers.filter { it.yearMonth == ym }
 
         val metrics =
           BudgetMathEngine.computeMonthMetrics(
@@ -176,6 +201,15 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
             allocations = ledger.monthAllocations,
             monthTransactions = monthTxns,
           )
+        val accountBalances =
+          BudgetMathEngine.buildAccountBalances(
+            yearMonth = ym,
+            accounts = accountBundle.accounts,
+            allOpeningBalances = accountBundle.allOpeningBalances,
+            allTransactions = ledger.allTransactions,
+            allTransfers = accountBundle.allTransfers,
+          )
+        val totalOtherForPrimary = accountBalances.sumOf { it.paidForPrimaryPaise }
 
         val currentWeekKey = LedgerDateUtils.currentWeekKey()
         val latestReview =
@@ -187,6 +221,12 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
           settings = core.settings,
           selectedYearMonth = ym,
           currentMonthConfig = core.config,
+          bankAccounts = accountBundle.accounts,
+          accountOpeningBalances = accountBundle.monthOpeningBalances,
+          accountBalances = accountBalances,
+          monthTransfers = monthTransfers,
+          allTransfers = accountBundle.allTransfers,
+          totalPaidByOtherBanksForPrimaryPaise = totalOtherForPrimary,
           categories = core.categories,
           allocations = ledger.monthAllocations,
           allAllocations = ledger.allAllocations,
@@ -215,10 +255,6 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
     statusMessage.value = null
   }
 
-  fun selectMonth(yearMonth: String) {
-    selectedYearMonth.value = yearMonth
-  }
-
   fun previousMonth() {
     selectedYearMonth.value = LedgerDateUtils.previousYearMonth(selectedYearMonth.value)
   }
@@ -243,18 +279,22 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
     incomePaise: Long,
     workHoursPerMonth: Int,
     allocations: Map<Long, Long>,
+    accountOpeningBalances: Map<Long, Long>,
+    accountNames: Map<Long, String>,
     autoCaptureEnabled: Boolean,
   ) {
     viewModelScope.launch {
+      accountNames.forEach { (id, name) -> repo.renameBankAccount(id, name) }
       repo.saveMonthlyPlan(
         yearMonth = selectedYearMonth.value,
         incomePaise = incomePaise,
         workHoursPerMonth = workHoursPerMonth,
         allocations = allocations,
+        accountOpeningBalances = accountOpeningBalances,
       )
       settingsRepo.setAutoCaptureEnabled(autoCaptureEnabled)
       settingsRepo.setOnboardingCompleted(true)
-      statusMessage.value = "Monthly budget locked with ₹0 unassigned"
+      statusMessage.value = "Monthly budget locked"
     }
   }
 
@@ -262,6 +302,7 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
     incomePaise: Long,
     workHoursPerMonth: Int,
     allocations: Map<Long, Long>,
+    accountOpeningBalances: Map<Long, Long> = emptyMap(),
   ) {
     viewModelScope.launch {
       repo.saveMonthlyPlan(
@@ -269,8 +310,63 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
         incomePaise = incomePaise,
         workHoursPerMonth = workHoursPerMonth,
         allocations = allocations,
+        accountOpeningBalances = accountOpeningBalances,
       )
-      statusMessage.value = "Budget updated for ${LedgerDateUtils.formatMonthLabel(selectedYearMonth.value)}"
+      statusMessage.value =
+        "Budget updated for ${LedgerDateUtils.formatMonthLabel(selectedYearMonth.value)}"
+    }
+  }
+
+  fun saveBankAccountsAndBalances(
+    accountNames: Map<Long, String>,
+    openingBalances: Map<Long, Long>,
+  ) {
+    viewModelScope.launch {
+      accountNames.forEach { (id, name) -> repo.renameBankAccount(id, name) }
+      repo.saveMonthlyAccountBalances(selectedYearMonth.value, openingBalances)
+      statusMessage.value = "Bank account balances saved"
+    }
+  }
+
+  fun addBankAccount(name: String, isPrimary: Boolean, openingBalancePaise: Long) {
+    if (name.isBlank()) return
+    viewModelScope.launch {
+      repo.addBankAccount(
+        name = name,
+        isPrimary = isPrimary,
+        openingBalancePaise = openingBalancePaise,
+        yearMonth = selectedYearMonth.value,
+      )
+      statusMessage.value = "Added bank account \"$name\""
+    }
+  }
+
+  fun archiveBankAccount(accountId: Long) {
+    viewModelScope.launch {
+      val ok = repo.archiveBankAccount(accountId)
+      statusMessage.value =
+        if (ok) "Bank account removed" else "Primary or last account cannot be removed"
+    }
+  }
+
+  fun logTransfer(
+    fromAccountId: Long,
+    toAccountId: Long,
+    amountPaise: Long,
+    note: String,
+  ) {
+    viewModelScope.launch {
+      val id = repo.logTransfer(fromAccountId, toAccountId, amountPaise, note)
+      if (id > 0L) {
+        statusMessage.value = "Transferred ${BudgetMathEngine.formatRupees(amountPaise)}"
+      }
+    }
+  }
+
+  fun deleteTransfer(transferId: Long) {
+    viewModelScope.launch {
+      repo.deleteTransfer(transferId)
+      statusMessage.value = "Transfer removed"
     }
   }
 
@@ -293,6 +389,8 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
   fun logTransaction(
     amountPaise: Long,
     categoryId: Long,
+    accountId: Long,
+    paidForPrimary: Boolean,
     tag: SpendTag,
     merchantName: String,
     note: String,
@@ -301,6 +399,8 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
       repo.logTransaction(
         amountPaise = amountPaise,
         categoryId = categoryId,
+        accountId = accountId,
+        paidForPrimary = paidForPrimary,
         tag = tag,
         merchantName = merchantName,
         note = note,
@@ -312,7 +412,6 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
   fun deleteTransaction(id: Long) {
     viewModelScope.launch {
       repo.deleteTransaction(id)
-      // Also keep drill-down list in sync if open
       drillDownFilter.value?.let { current ->
         drillDownFilter.value =
           current.copy(transactions = current.transactions.filterNot { it.id == id })
@@ -340,9 +439,9 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
-  fun buyWishlistItem(item: WishlistItemEntity) {
+  fun buyWishlistItem(item: WishlistItemEntity, accountId: Long, paidForPrimary: Boolean) {
     viewModelScope.launch {
-      repo.resolveWishlistBuy(item)
+      repo.resolveWishlistBuy(item, accountId, paidForPrimary)
       statusMessage.value = "Logged ${item.title}"
     }
   }
@@ -365,11 +464,13 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
   fun confirmAlert(
     alert: CapturedAlertEntity,
     categoryId: Long,
+    accountId: Long,
+    paidForPrimary: Boolean,
     tag: SpendTag,
     merchantName: String,
   ) {
     viewModelScope.launch {
-      repo.confirmAlert(alert, categoryId, tag, merchantName)
+      repo.confirmAlert(alert, categoryId, accountId, paidForPrimary, tag, merchantName)
       statusMessage.value = "Confirmed ${BudgetMathEngine.formatRupees(alert.parsedAmountPaise)}"
     }
   }
@@ -382,6 +483,7 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
     title: String,
     amountPaise: Long,
     categoryId: Long,
+    accountId: Long,
     tag: SpendTag,
     dayOfMonth: Int,
   ) {
@@ -391,6 +493,7 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
           title = title.trim(),
           amountPaise = amountPaise,
           categoryId = categoryId,
+          accountId = accountId,
           tag = tag,
           dayOfMonth = dayOfMonth.coerceIn(1, 28),
         )
@@ -431,6 +534,14 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
 
   fun setSundayReminderEnabled(enabled: Boolean) {
     viewModelScope.launch { settingsRepo.setSundayReminderEnabled(enabled) }
+  }
+
+  fun toggleShowDailyBalances(show: Boolean) {
+    viewModelScope.launch { settingsRepo.setShowDailyBalances(show) }
+  }
+
+  fun setUseDarkTheme(dark: Boolean) {
+    viewModelScope.launch { settingsRepo.setUseDarkTheme(dark) }
   }
 
   fun exportBackupJson(uri: Uri) {
@@ -487,6 +598,13 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
     val allTransactions: List<TransactionEntity>,
     val alerts: List<CapturedAlertEntity>,
     val wishlist: List<WishlistItemEntity>,
+  )
+
+  private data class AccountBundle(
+    val accounts: List<BankAccountEntity>,
+    val monthOpeningBalances: List<MonthlyAccountBalanceEntity>,
+    val allOpeningBalances: List<MonthlyAccountBalanceEntity>,
+    val allTransfers: List<AccountTransferEntity>,
   )
 
   private data class HabitBundle(

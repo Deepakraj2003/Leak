@@ -1,12 +1,26 @@
 package com.example.domain
 
+import com.example.data.model.AccountTransferEntity
+import com.example.data.model.BankAccountEntity
 import com.example.data.model.CategoryAllocationEntity
 import com.example.data.model.CategoryEntity
+import com.example.data.model.MonthlyAccountBalanceEntity
 import com.example.data.model.MonthlyConfigEntity
 import com.example.data.model.SpendTag
 import com.example.data.model.TransactionEntity
 import kotlin.math.abs
 import kotlin.math.roundToLong
+
+data class AccountBalanceSummary(
+  val account: BankAccountEntity,
+  val openingBalancePaise: Long,
+  val isCarriedForward: Boolean,
+  val spentPaise: Long,
+  val transferInPaise: Long,
+  val transferOutPaise: Long,
+  val currentBalancePaise: Long,
+  val paidForPrimaryPaise: Long,
+)
 
 data class CategoryBudgetSummary(
   val category: CategoryEntity,
@@ -337,5 +351,111 @@ object BudgetMathEngine {
         result[day] = (result[day] ?: 0L) + tx.amountPaise
       }
     return result
+  }
+
+  fun buildAccountBalances(
+    yearMonth: String,
+    accounts: List<BankAccountEntity>,
+    allOpeningBalances: List<MonthlyAccountBalanceEntity>,
+    allTransactions: List<TransactionEntity>,
+    allTransfers: List<AccountTransferEntity>,
+  ): List<AccountBalanceSummary> {
+    val explicitByAccAndMonth =
+      allOpeningBalances.associateBy { it.accountId to it.yearMonth }
+    val txByAccAndMonth = allTransactions.groupBy { it.accountId to it.yearMonth }
+    val transferOutByAccAndMonth = allTransfers.groupBy { it.fromAccountId to it.yearMonth }
+    val transferInByAccAndMonth = allTransfers.groupBy { it.toAccountId to it.yearMonth }
+
+    return accounts.map { acc ->
+      val explicitThisMonth = explicitByAccAndMonth[acc.id to yearMonth]
+      val (openingPaise, isCarriedForward) =
+        if (explicitThisMonth != null) {
+          explicitThisMonth.openingBalancePaise to false
+        } else {
+          computeCarriedForwardOpening(
+            targetYearMonth = yearMonth,
+            accountId = acc.id,
+            allOpeningBalances = allOpeningBalances,
+            allTransactions = allTransactions,
+            allTransfers = allTransfers,
+          )
+        }
+
+      val monthTxns = txByAccAndMonth[acc.id to yearMonth].orEmpty()
+      val spent = monthTxns.sumOf { it.amountPaise }
+      val transferOut = transferOutByAccAndMonth[acc.id to yearMonth].orEmpty().sumOf { it.amountPaise }
+      val transferIn = transferInByAccAndMonth[acc.id to yearMonth].orEmpty().sumOf { it.amountPaise }
+      val paidForPrimary =
+        if (acc.isPrimary) 0L
+        else monthTxns.filter { it.paidForPrimary }.sumOf { it.amountPaise }
+
+      AccountBalanceSummary(
+        account = acc,
+        openingBalancePaise = openingPaise,
+        isCarriedForward = isCarriedForward,
+        spentPaise = spent,
+        transferInPaise = transferIn,
+        transferOutPaise = transferOut,
+        currentBalancePaise = openingPaise - spent - transferOut + transferIn,
+        paidForPrimaryPaise = paidForPrimary,
+      )
+    }
+  }
+
+  private fun computeCarriedForwardOpening(
+    targetYearMonth: String,
+    accountId: Long,
+    allOpeningBalances: List<MonthlyAccountBalanceEntity>,
+    allTransactions: List<TransactionEntity>,
+    allTransfers: List<AccountTransferEntity>,
+  ): Pair<Long, Boolean> {
+    val priorExplicit =
+      allOpeningBalances
+        .filter { it.accountId == accountId && it.yearMonth < targetYearMonth }
+        .associateBy { it.yearMonth }
+
+    val priorActivityMonths = buildSet {
+      priorExplicit.keys.forEach { add(it) }
+      allTransactions
+        .filter { it.accountId == accountId && it.yearMonth < targetYearMonth }
+        .forEach { add(it.yearMonth) }
+      allTransfers
+        .filter {
+          (it.fromAccountId == accountId || it.toAccountId == accountId) &&
+            it.yearMonth < targetYearMonth
+        }
+        .forEach { add(it.yearMonth) }
+    }
+
+    if (priorActivityMonths.isEmpty()) {
+      return 0L to false
+    }
+
+    val latestExplicitMonth = priorExplicit.keys.maxOrNull()
+    val startMonth = latestExplicitMonth ?: priorActivityMonths.minOrNull()!!
+    val relevantMonths = priorActivityMonths.filter { it >= startMonth }.sorted()
+
+    var runningBalance = 0L
+    for (ym in relevantMonths) {
+      val explicit = priorExplicit[ym]
+      if (explicit != null) {
+        runningBalance = explicit.openingBalancePaise
+      }
+      val spent =
+        allTransactions
+          .filter { it.accountId == accountId && it.yearMonth == ym }
+          .sumOf { it.amountPaise }
+      val outAmt =
+        allTransfers
+          .filter { it.fromAccountId == accountId && it.yearMonth == ym }
+          .sumOf { it.amountPaise }
+      val inAmt =
+        allTransfers
+          .filter { it.toAccountId == accountId && it.yearMonth == ym }
+          .sumOf { it.amountPaise }
+      runningBalance = runningBalance - spent - outAmt + inAmt
+    }
+
+    return runningBalance to true
   }
 }

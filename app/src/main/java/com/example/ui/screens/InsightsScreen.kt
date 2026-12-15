@@ -38,7 +38,7 @@ import com.example.data.model.TransactionEntity
 import com.example.domain.BudgetMathEngine
 import com.example.domain.LedgerDateUtils
 import com.example.ui.LeakUiState
-import com.example.ui.charts.BudgetVsActualVicoChart
+import com.example.ui.charts.BudgetVsActualMobileChart
 import com.example.ui.charts.DonutSlice
 import com.example.ui.charts.SixMonthTrendVicoChart
 import com.example.ui.charts.SpendDonutChart
@@ -191,7 +191,7 @@ fun InsightsScreen(
         }
       }
 
-      // Custom Canvas Donut (Tap slice -> Transactions)
+      // Custom Canvas Donut with Mobile-Friendly Percentage & ₹ Legend
       item {
         LedgerCard {
           Row(
@@ -199,10 +199,10 @@ fun InsightsScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
               Text("Spend Breakdown", style = MaterialTheme.typography.titleMedium)
               Text(
-                "Tap any slice to open transactions",
+                "Tap any slice or legend row for details",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
@@ -212,7 +212,7 @@ fun InsightsScreen(
               ToggleMiniPill("Categories", !donutByTag) { donutByTag = false }
             }
           }
-          Spacer(Modifier.height(12.dp))
+          Spacer(Modifier.height(14.dp))
 
           val slices =
             if (donutByTag) {
@@ -235,7 +235,7 @@ fun InsightsScreen(
           SpendDonutChart(
             slices = slices,
             centerTitle = BudgetMathEngine.formatRupees(metrics.totalSpentPaise),
-            centerSubtitle = if (donutByTag) "TOTAL SPENT" else "BY ENVELOPE",
+            centerSubtitle = if (donutByTag) "TOTAL SPENT" else "BY CATEGORY",
             onSliceTap = { slice ->
               if (donutByTag) {
                 val tag = SpendTag.valueOf(slice.id)
@@ -259,16 +259,16 @@ fun InsightsScreen(
         }
       }
 
-      // Custom Canvas Daily Spending Heatmap (Tap day -> Transactions)
+      // Daily Spending Heatmap with Color Legend
       item {
         LedgerCard {
           Text("Daily Spending Heatmap", style = MaterialTheme.typography.titleMedium)
           Text(
-            "Mint = on pace · Amber = warm · Coral = spike (tap any day)",
+            "Tap any day to inspect transactions",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
-          Spacer(Modifier.height(12.dp))
+          Spacer(Modifier.height(10.dp))
           val days = LedgerDateUtils.daysInMonth(state.selectedYearMonth).coerceAtLeast(1)
           val dailyTarget = metrics.spendableBudgetPaise / days
           SpendingHeatmapCanvas(
@@ -290,22 +290,19 @@ fun InsightsScreen(
         }
       }
 
-      // Budget vs Actual (Vico Bar Chart)
+      // Mobile-Clear Budget vs Actual Horizontal Bar Chart with Legend
       item {
         LedgerCard {
           Text("Budget vs Actual by Category", style = MaterialTheme.typography.titleMedium)
           Text(
-            "Tap a bar to open category transactions",
+            "Full category comparison · tap any bar for transactions",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
           Spacer(Modifier.height(10.dp))
-          BudgetVsActualVicoChart(
-            labels = nonSavingsSummaries.map { it.category.name },
-            budgetRupees = nonSavingsSummaries.map { it.allocatedPaise / 100f },
-            actualRupees = nonSavingsSummaries.map { it.spentPaise / 100f },
-            onBarTap = { index ->
-              val summary = nonSavingsSummaries.getOrNull(index) ?: return@BudgetVsActualVicoChart
+          BudgetVsActualMobileChart(
+            summaries = nonSavingsSummaries,
+            onCategoryTap = { summary ->
               val txns = state.monthTransactions.filter { it.categoryId == summary.category.id }
               onOpenDrillDown(
                 summary.category.name,
@@ -317,7 +314,7 @@ fun InsightsScreen(
         }
       }
 
-      // 6-Month Trend (Vico)
+      // 6-Month Trend (Vico with Legend & ₹k Axis)
       item {
         LedgerCard {
           Text("6-Month Spending Trend", style = MaterialTheme.typography.titleMedium)
@@ -361,7 +358,7 @@ fun InsightsScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
               Text(summary.category.name, style = MaterialTheme.typography.titleMedium)
               Text(
                 "${summary.transactionCount} entries · Burn-down, 6-mo trend & merchants",
@@ -369,6 +366,7 @@ fun InsightsScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
+            Spacer(Modifier.width(8.dp))
             Column(horizontalAlignment = Alignment.End) {
               Text(
                 BudgetMathEngine.formatRupees(summary.spentPaise),

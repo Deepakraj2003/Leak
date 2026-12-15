@@ -3,8 +3,11 @@ package com.example.data.backup
 import android.content.Context
 import android.net.Uri
 import com.example.data.db.LeakDao
+import com.example.data.model.AccountTransferEntity
+import com.example.data.model.BankAccountEntity
 import com.example.data.model.CategoryAllocationEntity
 import com.example.data.model.CategoryEntity
+import com.example.data.model.MonthlyAccountBalanceEntity
 import com.example.data.model.MonthlyConfigEntity
 import com.example.data.model.RecurringRuleEntity
 import com.example.data.model.SpendTag
@@ -21,6 +24,9 @@ class BackupManager(private val context: Context, private val dao: LeakDao) {
 
   suspend fun exportJsonToUri(uri: Uri): Result<Int> =
     runCatching {
+      val bankAccounts = dao.getAllBankAccounts()
+      val accountBalances = dao.getAllAccountBalances()
+      val transfers = dao.getAllTransfers()
       val categories = dao.getAllCategories()
       val configs = dao.getAllMonthlyConfigs()
       val allocations = dao.getAllAllocations()
@@ -30,8 +36,56 @@ class BackupManager(private val context: Context, private val dao: LeakDao) {
 
       val root =
         JSONObject().apply {
-          put("schemaVersion", 1)
+          put("schemaVersion", 3)
           put("exportedAtMillis", System.currentTimeMillis())
+          put(
+            "bankAccounts",
+            JSONArray().apply {
+              bankAccounts.forEach { b ->
+                put(
+                  JSONObject().apply {
+                    put("id", b.id)
+                    put("name", b.name)
+                    put("isPrimary", b.isPrimary)
+                    put("sortOrder", b.sortOrder)
+                    put("isArchived", b.isArchived)
+                  }
+                )
+              }
+            },
+          )
+          put(
+            "accountBalances",
+            JSONArray().apply {
+              accountBalances.forEach { ab ->
+                put(
+                  JSONObject().apply {
+                    put("yearMonth", ab.yearMonth)
+                    put("accountId", ab.accountId)
+                    put("openingBalancePaise", ab.openingBalancePaise)
+                  }
+                )
+              }
+            },
+          )
+          put(
+            "transfers",
+            JSONArray().apply {
+              transfers.forEach { tr ->
+                put(
+                  JSONObject().apply {
+                    put("id", tr.id)
+                    put("fromAccountId", tr.fromAccountId)
+                    put("toAccountId", tr.toAccountId)
+                    put("amountPaise", tr.amountPaise)
+                    put("note", tr.note)
+                    put("timestampMillis", tr.timestampMillis)
+                    put("yearMonth", tr.yearMonth)
+                  }
+                )
+              }
+            },
+          )
           put(
             "categories",
             JSONArray().apply {
@@ -87,6 +141,8 @@ class BackupManager(private val context: Context, private val dao: LeakDao) {
                     put("id", t.id)
                     put("amountPaise", t.amountPaise)
                     put("categoryId", t.categoryId)
+                    put("accountId", t.accountId)
+                    put("paidForPrimary", t.paidForPrimary)
                     put("tag", t.tag.name)
                     put("merchantName", t.merchantName)
                     put("note", t.note)
@@ -130,6 +186,7 @@ class BackupManager(private val context: Context, private val dao: LeakDao) {
                     put("title", r.title)
                     put("amountPaise", r.amountPaise)
                     put("categoryId", r.categoryId)
+                    put("accountId", r.accountId)
                     put("tag", r.tag.name)
                     put("dayOfMonth", r.dayOfMonth)
                     put("isActive", r.isActive)
@@ -144,7 +201,7 @@ class BackupManager(private val context: Context, private val dao: LeakDao) {
         }
 
       context.contentResolver.openOutputStream(uri)?.use { stream ->
-        stream.write(root.toString(2).toByteArray(Charsets.UTF_8))
+        stream.write(root.toString().toByteArray(Charsets.UTF_8))
       } ?: error("Unable to open output stream for backup URI")
 
       transactions.size
@@ -158,6 +215,9 @@ class BackupManager(private val context: Context, private val dao: LeakDao) {
         } ?: error("Unable to open backup file")
 
       val root = JSONObject(jsonText)
+      val bankAccounts = parseBankAccounts(root.optJSONArray("bankAccounts") ?: JSONArray())
+      val accountBalances = parseAccountBalances(root.optJSONArray("accountBalances") ?: JSONArray())
+      val transfers = parseTransfers(root.optJSONArray("transfers") ?: JSONArray())
       val categories = parseCategories(root.getJSONArray("categories"))
       val configs = parseConfigs(root.getJSONArray("monthlyConfigs"))
       val allocations = parseAllocations(root.getJSONArray("allocations"))
@@ -166,6 +226,9 @@ class BackupManager(private val context: Context, private val dao: LeakDao) {
       val recurring = parseRecurring(root.optJSONArray("recurringRules") ?: JSONArray())
 
       dao.replaceAllFromBackup(
+        bankAccounts = bankAccounts,
+        accountBalances = accountBalances,
+        transfers = transfers,
         categories = categories,
         configs = configs,
         allocations = allocations,
@@ -178,24 +241,62 @@ class BackupManager(private val context: Context, private val dao: LeakDao) {
 
   suspend fun exportCsvToUri(uri: Uri): Result<Int> =
     runCatching {
+      val accounts = dao.getAllBankAccounts().associateBy { it.id }
       val categories = dao.getAllCategories().associateBy { it.id }
       val transactions = dao.getAllTransactions()
       val sb = StringBuilder()
-      sb.appendLine("id,date,yearMonth,merchant,category,tag,amountPaise,amountRupees,source,worthIt,note")
+      sb.appendLine("id,date,yearMonth,merchant,category,account,paidForPrimary,tag,amountPaise,amountRupees,source,worthIt,note")
       transactions.forEach { t ->
         val catName = categories[t.categoryId]?.name.orEmpty().replace("\"", "\"\"")
+        val accName = accounts[t.accountId]?.name.orEmpty().replace("\"", "\"\"")
         val merchant = t.merchantName.replace("\"", "\"\"")
         val note = t.note.replace("\"", "\"\"")
         val date = LedgerDateUtils.formatDateTimeShort(t.timestampMillis)
         val rupees = String.format(java.util.Locale.US, "%.2f", t.amountPaise / 100.0)
         sb.appendLine(
-          "${t.id},\"$date\",${t.yearMonth},\"$merchant\",\"$catName\",${t.tag.name},${t.amountPaise},$rupees,${t.source.name},${t.worthItStatus.name},\"$note\""
+          "${t.id},\"$date\",${t.yearMonth},\"$merchant\",\"$catName\",\"$accName\",${t.paidForPrimary},${t.tag.name},${t.amountPaise},$rupees,${t.source.name},${t.worthItStatus.name},\"$note\""
         )
       }
       context.contentResolver.openOutputStream(uri)?.use { stream ->
         stream.write(sb.toString().toByteArray(Charsets.UTF_8))
       } ?: error("Unable to write CSV")
       transactions.size
+    }
+
+  private fun parseBankAccounts(arr: JSONArray): List<BankAccountEntity> =
+    (0 until arr.length()).map { i ->
+      val o = arr.getJSONObject(i)
+      BankAccountEntity(
+        id = o.getLong("id"),
+        name = o.getString("name"),
+        isPrimary = o.optBoolean("isPrimary", i == 0),
+        sortOrder = o.optInt("sortOrder", i),
+        isArchived = o.optBoolean("isArchived", false),
+      )
+    }
+
+  private fun parseAccountBalances(arr: JSONArray): List<MonthlyAccountBalanceEntity> =
+    (0 until arr.length()).map { i ->
+      val o = arr.getJSONObject(i)
+      MonthlyAccountBalanceEntity(
+        yearMonth = o.getString("yearMonth"),
+        accountId = o.getLong("accountId"),
+        openingBalancePaise = o.getLong("openingBalancePaise"),
+      )
+    }
+
+  private fun parseTransfers(arr: JSONArray): List<AccountTransferEntity> =
+    (0 until arr.length()).map { i ->
+      val o = arr.getJSONObject(i)
+      AccountTransferEntity(
+        id = o.getLong("id"),
+        fromAccountId = o.getLong("fromAccountId"),
+        toAccountId = o.getLong("toAccountId"),
+        amountPaise = o.getLong("amountPaise"),
+        note = o.optString("note", ""),
+        timestampMillis = o.getLong("timestampMillis"),
+        yearMonth = o.getString("yearMonth"),
+      )
     }
 
   private fun parseCategories(arr: JSONArray): List<CategoryEntity> =
@@ -239,6 +340,8 @@ class BackupManager(private val context: Context, private val dao: LeakDao) {
         id = o.getLong("id"),
         amountPaise = o.getLong("amountPaise"),
         categoryId = o.getLong("categoryId"),
+        accountId = o.optLong("accountId", 1L),
+        paidForPrimary = o.optBoolean("paidForPrimary", false),
         tag = SpendTag.valueOf(o.getString("tag")),
         merchantName = o.optString("merchantName", ""),
         note = o.optString("note", ""),
@@ -275,6 +378,7 @@ class BackupManager(private val context: Context, private val dao: LeakDao) {
         title = o.getString("title"),
         amountPaise = o.getLong("amountPaise"),
         categoryId = o.getLong("categoryId"),
+        accountId = o.optLong("accountId", 1L),
         tag = SpendTag.valueOf(o.getString("tag")),
         dayOfMonth = o.optInt("dayOfMonth", 1),
         isActive = o.optBoolean("isActive", true),

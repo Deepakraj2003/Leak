@@ -25,6 +25,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -58,10 +60,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.model.BankAccountEntity
 import com.example.data.model.CategoryEntity
 import com.example.domain.BudgetMathEngine
 import com.example.domain.LedgerDateUtils
 import com.example.service.UpiNotificationListenerService
+import com.example.ui.components.AddBankAccountDialog
+import com.example.ui.components.AddCategoryDialog
 import com.example.ui.components.LedgerCard
 import com.example.ui.components.iconForKey
 import com.example.ui.theme.LedgerMonoAmountStyle
@@ -72,10 +77,15 @@ import com.example.worker.LeakNotificationHelper
 fun GuidedSetupScreen(
   yearMonth: String,
   categories: List<CategoryEntity>,
+  bankAccounts: List<BankAccountEntity>,
+  onAddCategory: (name: String, iconKey: String, colorHex: Long, isSavings: Boolean) -> Unit,
+  onAddBankAccount: (name: String, isPrimary: Boolean, openingBalancePaise: Long) -> Unit,
   onCompleteSetup: (
     incomePaise: Long,
     workHours: Int,
     allocations: Map<Long, Long>,
+    accountOpeningBalances: Map<Long, Long>,
+    accountNames: Map<Long, String>,
     autoCaptureEnabled: Boolean,
   ) -> Unit,
 ) {
@@ -84,11 +94,22 @@ fun GuidedSetupScreen(
   var step by remember { mutableIntStateOf(0) }
   var incomeRupeesInput by remember { mutableStateOf("") }
   var workHoursInput by remember { mutableStateOf("160") }
+  var showAddCategoryDialog by remember { mutableStateOf(false) }
+  var showAddBankDialog by remember { mutableStateOf(false) }
 
   val allocationRupees = remember { mutableStateMapOf<Long, String>() }
   LaunchedEffect(categories) {
     categories.forEach { cat ->
       if (!allocationRupees.containsKey(cat.id)) allocationRupees[cat.id] = ""
+    }
+  }
+
+  val accountNames = remember { mutableStateMapOf<Long, String>() }
+  val accountOpeningRupees = remember { mutableStateMapOf<Long, String>() }
+  LaunchedEffect(bankAccounts) {
+    bankAccounts.forEach { acc ->
+      if (!accountNames.containsKey(acc.id)) accountNames[acc.id] = acc.name
+      if (!accountOpeningRupees.containsKey(acc.id)) accountOpeningRupees[acc.id] = ""
     }
   }
 
@@ -110,13 +131,17 @@ fun GuidedSetupScreen(
       val rupees = allocationRupees[cat.id]?.toDoubleOrNull() ?: 0.0
       cat.id to (rupees * 100.0).toLong().coerceAtLeast(0L)
     }
+  val openingBalanceMapPaise =
+    bankAccounts.associate { acc ->
+      val rupees = accountOpeningRupees[acc.id]?.toDoubleOrNull() ?: 0.0
+      acc.id to (rupees * 100.0).toLong().coerceAtLeast(0L)
+    }
   val totalAllocatedPaise = allocatedMapPaise.values.sum()
   val unassignedPaise = incomePaise - totalAllocatedPaise
 
   Scaffold(containerColor = MaterialTheme.colorScheme.background) { innerPadding ->
     Box(
-      modifier =
-        Modifier.fillMaxSize().padding(innerPadding).padding(horizontal = 20.dp),
+      modifier = Modifier.fillMaxSize().padding(innerPadding).padding(horizontal = 20.dp),
       contentAlignment = Alignment.TopCenter,
     ) {
       Column(
@@ -135,7 +160,7 @@ fun GuidedSetupScreen(
         Text(
           text =
             when (step) {
-              0 -> "Give every rupee a job"
+              0 -> "Income & starting balances"
               1 -> "Zero-based category split"
               else -> "Auto-capture & reminders"
             },
@@ -147,30 +172,30 @@ fun GuidedSetupScreen(
         AnimatedContent(targetState = step, label = "setup_step") { currentStep ->
           when (currentStep) {
             0 -> {
-              Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+              Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Image(
                   painter = painterResource(id = R.drawable.img_empty_ledger),
                   contentDescription = "Leak offline ledger illustration",
                   modifier =
                     Modifier.fillMaxWidth()
-                      .height(160.dp)
+                      .height(148.dp)
                       .clip(RoundedCornerShape(18.dp)),
                   contentScale = ContentScale.Crop,
                 )
                 LedgerCard {
                   Text(
-                    text = "100% offline. SQLCipher encrypted.",
+                    text = "100% offline. Private on-device ledger.",
                     style = MaterialTheme.typography.titleMedium,
                     color = leakColors.mint,
                   )
                   Spacer(modifier = Modifier.height(6.dp))
                   Text(
                     text =
-                      "Start with your monthly take-home income and working hours. Leak translates every impulse Want into hours of work so leaks stand out immediately.",
+                      "Enter your monthly take-home income, work hours, and month-start balances across your bank accounts.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )
-                  Spacer(modifier = Modifier.height(16.dp))
+                  Spacer(modifier = Modifier.height(14.dp))
                   OutlinedTextField(
                     value = incomeRupeesInput,
                     onValueChange = { v ->
@@ -182,7 +207,7 @@ fun GuidedSetupScreen(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("setup_income_input"),
                   )
-                  Spacer(modifier = Modifier.height(12.dp))
+                  Spacer(modifier = Modifier.height(10.dp))
                   OutlinedTextField(
                     value = workHoursInput,
                     onValueChange = { v -> if (v.all { it.isDigit() }) workHoursInput = v },
@@ -193,7 +218,7 @@ fun GuidedSetupScreen(
                     modifier = Modifier.fillMaxWidth().testTag("setup_work_hours_input"),
                   )
                   if (incomePaise > 0L) {
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     val hourly = BudgetMathEngine.computePaisePerWorkHour(incomePaise, workHours)
                     Text(
                       text = "1 hour of your work ≈ ${BudgetMathEngine.formatRupees(hourly)}",
@@ -202,6 +227,64 @@ fun GuidedSetupScreen(
                     )
                   }
                 }
+
+                LedgerCard {
+                  Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                      Icons.Filled.AccountBalance,
+                      contentDescription = null,
+                      tint = leakColors.mint,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Bank Accounts & Opening Balance", style = MaterialTheme.typography.titleMedium)
+                  }
+                  Spacer(Modifier.height(6.dp))
+                  Text(
+                    "Track daily balances and see how much other accounts pay for your primary spend account.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                  Spacer(Modifier.height(10.dp))
+                  bankAccounts.forEach { acc ->
+                    Row(
+                      modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                      horizontalArrangement = Arrangement.spacedBy(8.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                      OutlinedTextField(
+                        value = accountNames[acc.id].orEmpty(),
+                        onValueChange = { accountNames[acc.id] = it },
+                        label = {
+                          Text(if (acc.isPrimary) "Primary Account" else "Other Bank")
+                        },
+                        singleLine = true,
+                        modifier = Modifier.weight(1.2f),
+                      )
+                      OutlinedTextField(
+                        value = accountOpeningRupees[acc.id].orEmpty(),
+                        onValueChange = { v ->
+                          if (v.all { it.isDigit() || it == '.' }) accountOpeningRupees[acc.id] = v
+                        },
+                        label = { Text("Balance (₹)") },
+                        placeholder = { Text("0") },
+                        singleLine = true,
+                        textStyle = LedgerMonoAmountStyle,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.weight(1f),
+                      )
+                    }
+                  }
+                  Spacer(Modifier.height(8.dp))
+                  OutlinedButton(
+                    onClick = { showAddBankDialog = true },
+                    modifier = Modifier.fillMaxWidth().testTag("setup_add_bank_button"),
+                  ) {
+                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Add Another Bank Account")
+                  }
+                }
+
                 Button(
                   onClick = { step = 1 },
                   enabled = incomePaise > 0L,
@@ -353,6 +436,15 @@ fun GuidedSetupScreen(
                   }
                 }
 
+                OutlinedButton(
+                  onClick = { showAddCategoryDialog = true },
+                  modifier = Modifier.fillMaxWidth().height(48.dp).testTag("setup_add_category"),
+                ) {
+                  Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                  Spacer(Modifier.width(6.dp))
+                  Text("Add Custom Category")
+                }
+
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                   OutlinedButton(
                     onClick = { step = 0 },
@@ -391,14 +483,14 @@ fun GuidedSetupScreen(
                     )
                     Spacer(Modifier.width(10.dp))
                     Text(
-                      "Play Store-Compliant UPI Inbox",
+                      "Optional UPI Alert Inbox",
                       style = MaterialTheme.typography.titleMedium,
                     )
                   }
                   Spacer(Modifier.height(8.dp))
                   Text(
                     text =
-                      "Leak never requests SMS permissions. Instead, it optionally listens to UPI & bank push notifications locally so you can confirm expenses in 1 tap.",
+                      "Leak never requests SMS permissions. You can optionally let it queue UPI & bank debit notifications locally for 1-tap confirmation.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )
@@ -453,6 +545,8 @@ fun GuidedSetupScreen(
                         incomePaise,
                         workHours,
                         allocatedMapPaise,
+                        openingBalanceMapPaise,
+                        accountNames.toMap(),
                         listenerGranted,
                       )
                     },
@@ -473,5 +567,25 @@ fun GuidedSetupScreen(
         }
       }
     }
+  }
+
+  if (showAddCategoryDialog) {
+    AddCategoryDialog(
+      onDismiss = { showAddCategoryDialog = false },
+      onConfirm = { name, iconKey, colorHex, isSavings ->
+        onAddCategory(name, iconKey, colorHex, isSavings)
+        showAddCategoryDialog = false
+      },
+    )
+  }
+
+  if (showAddBankDialog) {
+    AddBankAccountDialog(
+      onDismiss = { showAddBankDialog = false },
+      onConfirm = { name, isPrimary, openingBalancePaise ->
+        onAddBankAccount(name, isPrimary, openingBalancePaise)
+        showAddBankDialog = false
+      },
+    )
   }
 }

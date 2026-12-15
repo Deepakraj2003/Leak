@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FolderOpen
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -54,6 +56,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.data.model.BankAccountEntity
 import com.example.data.model.CapturedAlertEntity
 import com.example.data.model.CategoryEntity
 import com.example.data.model.SpendTag
@@ -71,7 +74,8 @@ import com.example.worker.LeakNotificationHelper
 fun AlertInboxSheet(
   alerts: List<CapturedAlertEntity>,
   categories: List<CategoryEntity>,
-  onConfirmAlert: (CapturedAlertEntity, Long, SpendTag, String) -> Unit,
+  bankAccounts: List<BankAccountEntity>,
+  onConfirmAlert: (CapturedAlertEntity, Long, Long, Boolean, SpendTag, String) -> Unit,
   onDismissAlert: (Long) -> Unit,
   onOpenSettings: () -> Unit,
   onDismiss: () -> Unit,
@@ -148,8 +152,16 @@ fun AlertInboxSheet(
             AlertInboxItemCard(
               alert = alert,
               categories = categories,
-              onConfirm = { catId, tag ->
-                onConfirmAlert(alert, catId, tag, alert.parsedMerchant)
+              bankAccounts = bankAccounts,
+              onConfirm = { catId, accountId, paidForPrimary, tag ->
+                onConfirmAlert(
+                  alert,
+                  catId,
+                  accountId,
+                  paidForPrimary,
+                  tag,
+                  alert.parsedMerchant,
+                )
               },
               onDismiss = { onDismissAlert(alert.id) },
             )
@@ -164,7 +176,8 @@ fun AlertInboxSheet(
 private fun AlertInboxItemCard(
   alert: CapturedAlertEntity,
   categories: List<CategoryEntity>,
-  onConfirm: (Long, SpendTag) -> Unit,
+  bankAccounts: List<BankAccountEntity>,
+  onConfirm: (Long, Long, Boolean, SpendTag) -> Unit,
   onDismiss: () -> Unit,
 ) {
   val leakColors = LocalLeakColors.current
@@ -176,6 +189,14 @@ private fun AlertInboxItemCard(
         ?: 0L
     )
   }
+  var selectedAccountId by remember(alert.id, bankAccounts) {
+    mutableStateOf(
+      bankAccounts.firstOrNull { it.isPrimary }?.id ?: bankAccounts.firstOrNull()?.id ?: 1L
+    )
+  }
+  var paidForPrimary by remember(alert.id) { mutableStateOf(true) }
+  val selectedAccount = bankAccounts.firstOrNull { it.id == selectedAccountId }
+  val isNonPrimary = selectedAccount != null && !selectedAccount.isPrimary
 
   LedgerCard(containerColor = leakColors.surfaceRaised) {
     Row(
@@ -221,6 +242,52 @@ private fun AlertInboxItemCard(
       }
     }
 
+    if (bankAccounts.isNotEmpty()) {
+      Spacer(Modifier.height(6.dp))
+      LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        items(bankAccounts, key = { it.id }) { acc ->
+          val selected = acc.id == selectedAccountId
+          Surface(
+            onClick = { selectedAccountId = acc.id },
+            shape = RoundedCornerShape(8.dp),
+            color = if (selected) leakColors.mintContainer else MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, if (selected) leakColors.mint else leakColors.border),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Icon(
+                Icons.Filled.AccountBalance,
+                contentDescription = acc.name,
+                tint = if (selected) leakColors.mint else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(13.dp),
+              )
+              Spacer(Modifier.width(4.dp))
+              Text(
+                text = acc.name,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (selected) leakColors.mint else MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+        }
+      }
+      if (isNonPrimary) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Checkbox(checked = paidForPrimary, onCheckedChange = { paidForPrimary = it })
+          Text(
+            text = "Paid for Primary account",
+            style = MaterialTheme.typography.bodySmall,
+            color = leakColors.amber,
+          )
+        }
+      }
+    }
+
     Spacer(Modifier.height(10.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       SpendTag.entries.forEach { tag ->
@@ -231,7 +298,14 @@ private fun AlertInboxItemCard(
             SpendTag.WASTE -> leakColors.coral to leakColors.coralContainer
           }
         Surface(
-          onClick = { onConfirm(selectedCatId, tag) },
+          onClick = {
+            onConfirm(
+              selectedCatId,
+              selectedAccountId,
+              isNonPrimary && paidForPrimary,
+              tag,
+            )
+          },
           shape = RoundedCornerShape(10.dp),
           color = bg,
           border = BorderStroke(1.dp, fg.copy(alpha = 0.5f)),
@@ -253,6 +327,8 @@ private fun AlertInboxItemCard(
 @Composable
 fun SettingsAndBackupSheet(
   settings: UserSettings,
+  onToggleDailyBalances: (Boolean) -> Unit,
+  onToggleDarkTheme: (Boolean) -> Unit,
   onSetImpulseThreshold: (Long) -> Unit,
   onSetDefaultWaitHours: (Int) -> Unit,
   onSetAutoCapture: (Boolean) -> Unit,
@@ -316,7 +392,7 @@ fun SettingsAndBackupSheet(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Column {
-          Text("SECURITY & AUTOMATION", style = MaterialTheme.typography.labelSmall, color = leakColors.mint)
+          Text("DISPLAY & AUTOMATION", style = MaterialTheme.typography.labelSmall, color = leakColors.mint)
           Text("Settings & Backups", style = MaterialTheme.typography.headlineMedium)
         }
         IconButton(onClick = onDismiss) {
@@ -324,15 +400,15 @@ fun SettingsAndBackupSheet(
         }
       }
 
-      // Encryption Status
+      // Private Offline Status
       LedgerCard(borderColor = leakColors.mint.copy(alpha = 0.4f)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
           Icon(Icons.Filled.Shield, contentDescription = null, tint = leakColors.mint)
           Spacer(Modifier.width(10.dp))
           Column {
-            Text("SQLCipher AES-256 Encrypted", style = MaterialTheme.typography.titleMedium)
+            Text("Private Offline Storage", style = MaterialTheme.typography.titleMedium)
             Text(
-              "All rupee amounts stored in paise offline with Android Keystore key wrapping.",
+              "All balances, accounts, and ledger entries stay strictly on your device.",
               style = MaterialTheme.typography.bodyMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -340,14 +416,32 @@ fun SettingsAndBackupSheet(
         }
       }
 
-      // Notification Listener & Habit Reminders
+      // Notification Listener, Daily Balances & Habit Reminders
       LedgerCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
           Icon(Icons.Filled.NotificationsActive, contentDescription = null, tint = leakColors.amber)
           Spacer(Modifier.width(8.dp))
-          Text("Auto-Capture & Reminders", style = MaterialTheme.typography.titleMedium)
+          Text("Display, Auto-Capture & Reminders", style = MaterialTheme.typography.titleMedium)
         }
         Spacer(Modifier.height(10.dp))
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text("Show daily bank balances on Today", style = MaterialTheme.typography.bodyLarge)
+          Switch(checked = settings.showDailyBalances, onCheckedChange = onToggleDailyBalances)
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text("Dark Ledger theme", style = MaterialTheme.typography.bodyLarge)
+          Switch(checked = settings.useDarkTheme, onCheckedChange = onToggleDarkTheme)
+        }
+        Spacer(Modifier.height(6.dp))
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceBetween,
