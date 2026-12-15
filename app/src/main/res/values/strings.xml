@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">Leak</string>
+    <string name="notification_listener_label">Leak UPI Alert Capture</string>
+    <string name="widget_name">Leak Safe-to-Spend</string>
+    <string name="widget_description">Shows today\'s safe-to-spend balance and quick log shortcut.</string>
+    <string name="tab_today">Today</string>
+    <string name="tab_budget">Budget</string>
+    <string name="tab_insights">Insights</string>
+    <string name="tab_habits">Habits</string>
+    <string name="quick_log">Log Spend</string>
+    <string name="safe_to_spend_label">SAFE TO SPEND TODAY</string>
+    <string name="empty_ledger_title">Your ledger is clean</string>
+    <string name="empty_ledger_subtitle">Log your first spend in 3 taps or enable UPI alert capture to fill your inbox.</string>
+</resources>

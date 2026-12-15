@@ -1,0 +1,6 @@
+{
+  "name": "Leak",
+  "description": "Offline zero-based monthly spending ledger with SQLCipher encryption, UPI notification inbox, interactive charts, and impulse-cutting habit tools.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
