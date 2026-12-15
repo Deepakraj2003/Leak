@@ -497,7 +497,7 @@ fun GuidedSetupScreen(
                   Spacer(Modifier.height(12.dp))
                   OutlinedButton(
                     onClick = {
-                      context.startActivity(UpiNotificationListenerService.openAccessSettingsIntent())
+                      UpiNotificationListenerService.openAccessSettings(context)
                       listenerGranted = UpiNotificationListenerService.isAccessGranted(context)
                     },
                     modifier = Modifier.fillMaxWidth().testTag("enable_listener_button"),

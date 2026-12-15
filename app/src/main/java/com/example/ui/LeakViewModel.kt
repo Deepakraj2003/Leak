@@ -24,6 +24,8 @@ import com.example.domain.BudgetMathEngine
 import com.example.domain.CategoryBudgetSummary
 import com.example.domain.LedgerDateUtils
 import com.example.domain.MonthSuccessMetrics
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -32,6 +34,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class LeakTab {
   TODAY,
@@ -98,11 +101,18 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
   private val statusMessage = MutableStateFlow<String?>(null)
   private val initialized = MutableStateFlow(false)
 
+  private val coroutineErrorHandler = CoroutineExceptionHandler { _, throwable ->
+    statusMessage.value = throwable.message ?: "Action could not be completed"
+    initialized.value = true
+  }
+
   init {
-    viewModelScope.launch {
-      repo.ensureStarterDataIfEmpty()
-      repo.refreshReadyWishlistItems()
-      repo.processDueRecurringRules()
+    viewModelScope.launch(coroutineErrorHandler) {
+      withContext(Dispatchers.IO) {
+        repo.ensureStarterDataIfEmpty()
+        repo.refreshReadyWishlistItems()
+        repo.processDueRecurringRules()
+      }
       initialized.value = true
     }
   }
@@ -283,7 +293,7 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
     accountNames: Map<Long, String>,
     autoCaptureEnabled: Boolean,
   ) {
-    viewModelScope.launch {
+    viewModelScope.launch(coroutineErrorHandler) {
       accountNames.forEach { (id, name) -> repo.renameBankAccount(id, name) }
       repo.saveMonthlyPlan(
         yearMonth = selectedYearMonth.value,
@@ -304,7 +314,7 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
     allocations: Map<Long, Long>,
     accountOpeningBalances: Map<Long, Long> = emptyMap(),
   ) {
-    viewModelScope.launch {
+    viewModelScope.launch(coroutineErrorHandler) {
       repo.saveMonthlyPlan(
         yearMonth = selectedYearMonth.value,
         incomePaise = incomePaise,
@@ -321,7 +331,7 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
     accountNames: Map<Long, String>,
     openingBalances: Map<Long, Long>,
   ) {
-    viewModelScope.launch {
+    viewModelScope.launch(coroutineErrorHandler) {
       accountNames.forEach { (id, name) -> repo.renameBankAccount(id, name) }
       repo.saveMonthlyAccountBalances(selectedYearMonth.value, openingBalances)
       statusMessage.value = "Bank account balances saved"
@@ -330,7 +340,7 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
 
   fun addBankAccount(name: String, isPrimary: Boolean, openingBalancePaise: Long) {
     if (name.isBlank()) return
-    viewModelScope.launch {
+    viewModelScope.launch(coroutineErrorHandler) {
       repo.addBankAccount(
         name = name,
         isPrimary = isPrimary,
@@ -342,7 +352,7 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun archiveBankAccount(accountId: Long) {
-    viewModelScope.launch {
+    viewModelScope.launch(coroutineErrorHandler) {
       val ok = repo.archiveBankAccount(accountId)
       statusMessage.value =
         if (ok) "Bank account removed" else "Primary or last account cannot be removed"
@@ -355,7 +365,7 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
     amountPaise: Long,
     note: String,
   ) {
-    viewModelScope.launch {
+    viewModelScope.launch(coroutineErrorHandler) {
       val id = repo.logTransfer(fromAccountId, toAccountId, amountPaise, note)
       if (id > 0L) {
         statusMessage.value = "Transferred ${BudgetMathEngine.formatRupees(amountPaise)}"
@@ -364,14 +374,14 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun deleteTransfer(transferId: Long) {
-    viewModelScope.launch {
+    viewModelScope.launch(coroutineErrorHandler) {
       repo.deleteTransfer(transferId)
       statusMessage.value = "Transfer removed"
     }
   }
 
   fun copyPreviousMonthPlan() {
-    viewModelScope.launch {
+    viewModelScope.launch(coroutineErrorHandler) {
       val ok = repo.copyPreviousPlanToMonth(selectedYearMonth.value)
       statusMessage.value =
         if (ok) "Copied last month's envelopes" else "No previous month plan found"
@@ -380,7 +390,7 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
 
   fun addCategory(name: String, iconKey: String, colorHex: Long, isSavings: Boolean) {
     if (name.isBlank()) return
-    viewModelScope.launch {
+    viewModelScope.launch(coroutineErrorHandler) {
       repo.addCategory(name, iconKey, colorHex, isSavings)
       statusMessage.value = "Added category \"$name\""
     }
@@ -395,7 +405,7 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
     merchantName: String,
     note: String,
   ) {
-    viewModelScope.launch {
+    viewModelScope.launch(coroutineErrorHandler) {
       repo.logTransaction(
         amountPaise = amountPaise,
         categoryId = categoryId,
@@ -410,7 +420,7 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun deleteTransaction(id: Long) {
-    viewModelScope.launch {
+    viewModelScope.launch(coroutineErrorHandler) {
       repo.deleteTransaction(id)
       drillDownFilter.value?.let { current ->
         drillDownFilter.value =
@@ -427,7 +437,7 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
     intendedTag: SpendTag,
     waitHours: Int,
   ) {
-    viewModelScope.launch {
+    viewModelScope.launch(coroutineErrorHandler) {
       repo.addToWishlist(
         title = title,
         amountPaise = amountPaise,
@@ -440,14 +450,14 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun buyWishlistItem(item: WishlistItemEntity, accountId: Long, paidForPrimary: Boolean) {
-    viewModelScope.launch {
+    viewModelScope.launch(coroutineErrorHandler) {
       repo.resolveWishlistBuy(item, accountId, paidForPrimary)
       statusMessage.value = "Logged ${item.title}"
     }
   }
 
   fun skipWishlistItem(item: WishlistItemEntity) {
-    viewModelScope.launch {
+    viewModelScope.launch(coroutineErrorHandler) {
       repo.resolveWishlistSkip(item.id)
       statusMessage.value =
         "Saved ${BudgetMathEngine.formatRupees(item.amountPaise)} by skipping ${item.title}"
@@ -455,7 +465,7 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun answerWorthIt(txId: Long, status: WorthItStatus) {
-    viewModelScope.launch {
+    viewModelScope.launch(coroutineErrorHandler) {
       repo.answerWorthIt(txId, status)
       statusMessage.value = "Check-in saved"
     }
@@ -469,14 +479,14 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
     tag: SpendTag,
     merchantName: String,
   ) {
-    viewModelScope.launch {
+    viewModelScope.launch(coroutineErrorHandler) {
       repo.confirmAlert(alert, categoryId, accountId, paidForPrimary, tag, merchantName)
       statusMessage.value = "Confirmed ${BudgetMathEngine.formatRupees(alert.parsedAmountPaise)}"
     }
   }
 
   fun dismissAlert(alertId: Long) {
-    viewModelScope.launch { repo.dismissAlert(alertId) }
+    viewModelScope.launch(coroutineErrorHandler) { repo.dismissAlert(alertId) }
   }
 
   fun saveRecurringRule(
@@ -487,7 +497,7 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
     tag: SpendTag,
     dayOfMonth: Int,
   ) {
-    viewModelScope.launch {
+    viewModelScope.launch(coroutineErrorHandler) {
       repo.saveRecurringRule(
         RecurringRuleEntity(
           title = title.trim(),
@@ -503,49 +513,49 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun deleteRecurringRule(id: Long) {
-    viewModelScope.launch { repo.deleteRecurringRule(id) }
+    viewModelScope.launch(coroutineErrorHandler) { repo.deleteRecurringRule(id) }
   }
 
   fun refreshSundayReview() {
-    viewModelScope.launch {
+    viewModelScope.launch(coroutineErrorHandler) {
       repo.generateOrGetSundayReview(forceRefresh = true)
       statusMessage.value = "Sunday review refreshed"
     }
   }
 
   fun applySundayReviewAction(review: SundayReviewEntity) {
-    viewModelScope.launch {
+    viewModelScope.launch(coroutineErrorHandler) {
       repo.applySundayReviewAction(review)
       statusMessage.value = "Updated next month's budget envelopes"
     }
   }
 
   fun setImpulseThresholdPaise(paise: Long) {
-    viewModelScope.launch { settingsRepo.setImpulseThresholdPaise(paise) }
+    viewModelScope.launch(coroutineErrorHandler) { settingsRepo.setImpulseThresholdPaise(paise) }
   }
 
   fun setDefaultWaitHours(hours: Int) {
-    viewModelScope.launch { settingsRepo.setDefaultWaitHours(hours) }
+    viewModelScope.launch(coroutineErrorHandler) { settingsRepo.setDefaultWaitHours(hours) }
   }
 
   fun setAutoCaptureEnabled(enabled: Boolean) {
-    viewModelScope.launch { settingsRepo.setAutoCaptureEnabled(enabled) }
+    viewModelScope.launch(coroutineErrorHandler) { settingsRepo.setAutoCaptureEnabled(enabled) }
   }
 
   fun setSundayReminderEnabled(enabled: Boolean) {
-    viewModelScope.launch { settingsRepo.setSundayReminderEnabled(enabled) }
+    viewModelScope.launch(coroutineErrorHandler) { settingsRepo.setSundayReminderEnabled(enabled) }
   }
 
   fun toggleShowDailyBalances(show: Boolean) {
-    viewModelScope.launch { settingsRepo.setShowDailyBalances(show) }
+    viewModelScope.launch(coroutineErrorHandler) { settingsRepo.setShowDailyBalances(show) }
   }
 
   fun setUseDarkTheme(dark: Boolean) {
-    viewModelScope.launch { settingsRepo.setUseDarkTheme(dark) }
+    viewModelScope.launch(coroutineErrorHandler) { settingsRepo.setUseDarkTheme(dark) }
   }
 
   fun exportBackupJson(uri: Uri) {
-    viewModelScope.launch {
+    viewModelScope.launch(coroutineErrorHandler) {
       backupManager
         .exportJsonToUri(uri)
         .onSuccess { count ->
@@ -557,7 +567,7 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun importBackupJson(uri: Uri) {
-    viewModelScope.launch {
+    viewModelScope.launch(coroutineErrorHandler) {
       backupManager
         .importJsonFromUri(uri)
         .onSuccess { count ->
@@ -569,7 +579,7 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun exportTransactionsCsv(uri: Uri) {
-    viewModelScope.launch {
+    viewModelScope.launch(coroutineErrorHandler) {
       backupManager
         .exportCsvToUri(uri)
         .onSuccess { count -> statusMessage.value = "Exported $count rows to CSV" }
@@ -578,7 +588,7 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun setBackupFolderUri(uri: Uri?) {
-    viewModelScope.launch {
+    viewModelScope.launch(coroutineErrorHandler) {
       settingsRepo.setBackupTreeUri(uri?.toString())
       if (uri != null) statusMessage.value = "Auto-backup folder saved"
     }

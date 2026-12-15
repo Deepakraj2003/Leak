@@ -542,7 +542,9 @@ fun BudgetVsActualVicoChart(
   }
   val bottomFormatter =
     remember(labels) {
-      CartesianValueFormatter { _, x, _ -> labels.getOrNull(x.toInt())?.take(10) ?: "" }
+      CartesianValueFormatter { _, x, _ ->
+        labels.getOrNull(x.toInt())?.take(10)?.takeIf { it.isNotBlank() } ?: " "
+      }
     }
 
   Column(modifier = modifier.fillMaxWidth()) {
@@ -625,10 +627,10 @@ fun BurnDownPaceVicoChart(
     CartesianValueFormatter { _, y, _ -> formatCompactRupees(y) }
   }
   val dayFormatter = remember {
-    CartesianValueFormatter { _, x, _ ->
-      val d = x.toInt()
-      if (d == 1 || d % 5 == 0) "D$d" else ""
-    }
+    CartesianValueFormatter { _, x, _ -> "D${x.toInt().coerceAtLeast(1)}" }
+  }
+  val dayPlacer = remember {
+    HorizontalAxis.ItemPlacer.aligned(spacing = { 5 })
   }
 
   Column(modifier = modifier.fillMaxWidth()) {
@@ -660,7 +662,12 @@ fun BurnDownPaceVicoChart(
                 )
             ),
             startAxis = VerticalAxis.rememberStart(label = axisText, valueFormatter = startFormatter),
-            bottomAxis = HorizontalAxis.rememberBottom(label = axisText, valueFormatter = dayFormatter),
+            bottomAxis =
+              HorizontalAxis.rememberBottom(
+                label = axisText,
+                valueFormatter = dayFormatter,
+                itemPlacer = dayPlacer,
+              ),
             marker = marker,
             markerVisibilityListener = markerListener,
           ),
@@ -710,7 +717,9 @@ fun SixMonthTrendVicoChart(
   }
   val bottomFormatter =
     remember(points) {
-      CartesianValueFormatter { _, x, _ -> points.getOrNull(x.toInt())?.label ?: "" }
+      CartesianValueFormatter { _, x, _ ->
+        points.getOrNull(x.toInt())?.label?.takeIf { it.isNotBlank() } ?: " "
+      }
     }
 
   Column(modifier = modifier.fillMaxWidth()) {
@@ -722,20 +731,26 @@ fun SixMonthTrendVicoChart(
         )
     )
     Spacer(Modifier.height(8.dp))
-    CartesianChartHost(
-      chart =
-        rememberCartesianChart(
-          rememberColumnCartesianLayer(
-            columnProvider = ColumnCartesianLayer.ColumnProvider.series(budgetBar, actualBar)
+    if (points.isEmpty()) {
+      Box(modifier = Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
+        Text("No trend data yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
+      }
+    } else {
+      CartesianChartHost(
+        chart =
+          rememberCartesianChart(
+            rememberColumnCartesianLayer(
+              columnProvider = ColumnCartesianLayer.ColumnProvider.series(budgetBar, actualBar)
+            ),
+            startAxis = VerticalAxis.rememberStart(label = axisText, valueFormatter = startFormatter),
+            bottomAxis =
+              HorizontalAxis.rememberBottom(label = axisText, valueFormatter = bottomFormatter),
+            marker = marker,
+            markerVisibilityListener = markerListener,
           ),
-          startAxis = VerticalAxis.rememberStart(label = axisText, valueFormatter = startFormatter),
-          bottomAxis =
-            HorizontalAxis.rememberBottom(label = axisText, valueFormatter = bottomFormatter),
-          marker = marker,
-          markerVisibilityListener = markerListener,
-        ),
-      modelProducer = modelProducer,
-      modifier = Modifier.fillMaxWidth().height(205.dp),
-    )
+        modelProducer = modelProducer,
+        modifier = Modifier.fillMaxWidth().height(205.dp),
+      )
+    }
   }
 }

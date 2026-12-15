@@ -20,10 +20,20 @@ class LeakAppGraph private constructor(private val appContext: Context) {
   private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
   val database: LeakDatabase by lazy {
-    val passphrase = runBlocking(Dispatchers.IO) {
-      settingsRepository.getOrCreateDbPassphrase(cipherManager)
+    val result = runBlocking(Dispatchers.IO) {
+      settingsRepository.getOrCreateDbPassphraseWithStatus(cipherManager)
     }
-    LeakDatabase.createEncrypted(appContext, passphrase)
+    var db = LeakDatabase.createEncrypted(appContext, result.passphrase)
+    val openOk = runCatching {
+      db.openHelper.writableDatabase
+      true
+    }.getOrDefault(false)
+    if (!openOk) {
+      runCatching { db.close() }
+      LeakDatabase.deleteDatabaseFiles(appContext)
+      db = LeakDatabase.createEncrypted(appContext, result.passphrase)
+    }
+    db
   }
 
   val backupManager: BackupManager by lazy { BackupManager(appContext, database.leakDao()) }

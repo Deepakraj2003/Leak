@@ -47,21 +47,27 @@ class SettingsRepository(private val context: Context) {
       )
     }
 
-  suspend fun getOrCreateDbPassphrase(cipherManager: KeystoreCipherManager): ByteArray {
+  data class PassphraseResult(val passphrase: ByteArray, val wasReset: Boolean)
+
+  suspend fun getOrCreateDbPassphrase(cipherManager: KeystoreCipherManager): ByteArray =
+    getOrCreateDbPassphraseWithStatus(cipherManager).passphrase
+
+  suspend fun getOrCreateDbPassphraseWithStatus(cipherManager: KeystoreCipherManager): PassphraseResult {
     val prefs = dataStore.data.first()
     val blob = prefs[KEY_DB_PASSPHRASE_BLOB]
     val iv = prefs[KEY_DB_PASSPHRASE_IV]
     if (!blob.isNullOrBlank() && !iv.isNullOrBlank()) {
-      return runCatching { cipherManager.unwrapPassphrase(blob, iv) }
-        .getOrElse {
-          val wrapped = cipherManager.generateAndWrapPassphrase()
-          saveWrappedPassphrase(wrapped.ciphertextBase64, wrapped.ivBase64)
-          wrapped.rawPassphrase
-        }
+      val unwrapped = runCatching { cipherManager.unwrapPassphrase(blob, iv) }.getOrNull()
+      if (unwrapped != null) {
+        return PassphraseResult(unwrapped, wasReset = false)
+      }
+      val wrapped = cipherManager.generateAndWrapPassphrase()
+      saveWrappedPassphrase(wrapped.ciphertextBase64, wrapped.ivBase64)
+      return PassphraseResult(wrapped.rawPassphrase, wasReset = true)
     }
     val wrapped = cipherManager.generateAndWrapPassphrase()
     saveWrappedPassphrase(wrapped.ciphertextBase64, wrapped.ivBase64)
-    return wrapped.rawPassphrase
+    return PassphraseResult(wrapped.rawPassphrase, wasReset = false)
   }
 
   private suspend fun saveWrappedPassphrase(blob: String, iv: String) {

@@ -124,7 +124,7 @@ fun AlertInboxSheet(
           Spacer(Modifier.height(10.dp))
           OutlinedButton(
             onClick = {
-              context.startActivity(UpiNotificationListenerService.openAccessSettingsIntent())
+              UpiNotificationListenerService.openAccessSettings(context)
             },
             modifier = Modifier.testTag("inbox_grant_listener_button"),
           ) {
@@ -452,7 +452,7 @@ fun SettingsAndBackupSheet(
         }
         OutlinedButton(
           onClick = {
-            context.startActivity(UpiNotificationListenerService.openAccessSettingsIntent())
+            UpiNotificationListenerService.openAccessSettings(context)
           },
           modifier = Modifier.fillMaxWidth(),
         ) {

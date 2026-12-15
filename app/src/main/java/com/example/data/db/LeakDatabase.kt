@@ -110,8 +110,12 @@ abstract class LeakDatabase : RoomDatabase() {
         )
         .openHelperFactory(factory)
         .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
-        .fallbackToDestructiveMigration(dropAllTables = false)
+        .fallbackToDestructiveMigration(dropAllTables = true)
         .build()
+    }
+
+    fun deleteDatabaseFiles(context: Context) {
+      context.applicationContext.deleteDatabase(DATABASE_NAME)
     }
 
     fun createInMemoryForTest(context: Context): LeakDatabase {

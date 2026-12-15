@@ -4,6 +4,7 @@ import android.app.Notification
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -70,5 +71,19 @@ class UpiNotificationListenerService : NotificationListenerService() {
       Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       }
+
+    fun openAccessSettings(context: Context) {
+      runCatching { context.startActivity(openAccessSettingsIntent()) }
+        .onFailure {
+          runCatching {
+            val fallback =
+              Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", context.packageName, null),
+              ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+            context.startActivity(fallback)
+          }
+        }
+    }
   }
 }
