@@ -4,8 +4,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -59,13 +57,14 @@ import com.example.data.model.CategoryEntity
 import com.example.data.model.SpendTag
 import com.example.domain.BudgetMathEngine
 import com.example.ui.components.AddCategoryDialog
+import com.example.ui.components.WrapRow
 import com.example.ui.components.iconForKey
 import com.example.ui.theme.LedgerHeroNumberStyle
 import com.example.ui.theme.LedgerMonoAmountStyle
 import com.example.ui.theme.LocalLeakColors
 import kotlin.math.roundToLong
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QuickLogSheet(
   categories: List<CategoryEntity>,
@@ -463,9 +462,9 @@ fun QuickLogSheet(
         )
 
         if (recentMerchants.isNotEmpty()) {
-          FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+          WrapRow(
+            horizontalGap = 6.dp,
+            verticalGap = 6.dp,
           ) {
             recentMerchants.take(5).forEach { m ->
               Surface(

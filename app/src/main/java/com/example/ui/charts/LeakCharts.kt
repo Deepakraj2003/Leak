@@ -10,8 +10,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -48,6 +46,7 @@ import com.example.domain.BurnDownSeries
 import com.example.domain.CategoryBudgetSummary
 import com.example.domain.LedgerDateUtils
 import com.example.domain.MonthTrendPoint
+import com.example.ui.components.WrapRow
 import com.example.ui.theme.LedgerMonoAmountStyle
 import com.example.ui.theme.LocalLeakColors
 import com.patrykandpatrick.vico.compose.cartesian.CartesianChartHost
@@ -94,16 +93,15 @@ data class ChartLegendItem(
   val isLine: Boolean = false,
 )
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ChartLegendRow(
   items: List<ChartLegendItem>,
   modifier: Modifier = Modifier,
 ) {
-  FlowRow(
+  WrapRow(
     modifier = modifier.fillMaxWidth(),
-    horizontalArrangement = Arrangement.spacedBy(14.dp),
-    verticalArrangement = Arrangement.spacedBy(6.dp),
+    horizontalGap = 14.dp,
+    verticalGap = 6.dp,
   ) {
     items.forEach { item ->
       Row(verticalAlignment = Alignment.CenterVertically) {

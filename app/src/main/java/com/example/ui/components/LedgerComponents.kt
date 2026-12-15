@@ -8,8 +8,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -61,10 +59,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.data.model.BankAccountEntity
 import com.example.data.model.CategoryEntity
@@ -139,7 +141,73 @@ fun TagPill(tag: SpendTag, modifier: Modifier = Modifier) {
   }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun WrapRow(
+  modifier: Modifier = Modifier,
+  horizontalGap: Dp = 8.dp,
+  verticalGap: Dp = 8.dp,
+  content: @Composable () -> Unit,
+) {
+  Layout(content = content, modifier = modifier) { measurables, constraints ->
+    val hGapPx = horizontalGap.roundToPx()
+    val vGapPx = verticalGap.roundToPx()
+    val maxWidth = constraints.maxWidth
+    val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+
+    val rows = mutableListOf<List<Placeable>>()
+    val rowHeights = mutableListOf<Int>()
+    var currentRow = mutableListOf<Placeable>()
+    var currentRowWidth = 0
+    var currentRowHeight = 0
+
+    for (measurable in measurables) {
+      val placeable = measurable.measure(childConstraints)
+      val nextWidth =
+        if (currentRow.isEmpty()) placeable.width else currentRowWidth + hGapPx + placeable.width
+      if (currentRow.isNotEmpty() && maxWidth != Constraints.Infinity && nextWidth > maxWidth) {
+        rows.add(currentRow)
+        rowHeights.add(currentRowHeight)
+        currentRow = mutableListOf(placeable)
+        currentRowWidth = placeable.width
+        currentRowHeight = placeable.height
+      } else {
+        currentRow.add(placeable)
+        currentRowWidth = nextWidth
+        currentRowHeight = maxOf(currentRowHeight, placeable.height)
+      }
+    }
+    if (currentRow.isNotEmpty()) {
+      rows.add(currentRow)
+      rowHeights.add(currentRowHeight)
+    }
+
+    val totalHeight =
+      if (rowHeights.isEmpty()) 0 else rowHeights.sum() + vGapPx * (rowHeights.size - 1)
+    val layoutWidth =
+      if (constraints.hasBoundedWidth) maxWidth
+      else
+        rows.maxOfOrNull { row ->
+          row.sumOf { it.width } + hGapPx * (row.size - 1).coerceAtLeast(0)
+        } ?: 0
+
+    layout(
+      width = layoutWidth.coerceIn(constraints.minWidth, constraints.maxWidth),
+      height = totalHeight.coerceIn(constraints.minHeight, constraints.maxHeight),
+    ) {
+      var y = 0
+      rows.forEachIndexed { rowIndex, row ->
+        var x = 0
+        val rHeight = rowHeights[rowIndex]
+        row.forEach { placeable ->
+          placeable.placeRelative(x, y + (rHeight - placeable.height) / 2)
+          x += placeable.width + hGapPx
+        }
+        y += rHeight + vGapPx
+      }
+    }
+  }
+}
+
 @Composable
 fun AddCategoryDialog(
   onDismiss: () -> Unit,
@@ -166,9 +234,9 @@ fun AddCategoryDialog(
           modifier = Modifier.fillMaxWidth(),
         )
         Text("Icon", style = MaterialTheme.typography.labelLarge)
-        FlowRow(
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
+        WrapRow(
+          horizontalGap = 8.dp,
+          verticalGap = 8.dp,
         ) {
           iconOptions.forEach { key ->
             val selected = selectedIcon == key
