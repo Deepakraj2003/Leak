@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Flight
 import androidx.compose.material.icons.filled.Home
@@ -535,6 +536,7 @@ fun TransactionRow(
   account: BankAccountEntity? = null,
   incomePaise: Long,
   workHoursPerMonth: Int,
+  onEdit: (() -> Unit)? = null,
   onDelete: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
@@ -557,6 +559,8 @@ fun TransactionRow(
     color = MaterialTheme.colorScheme.surface,
     shadowElevation = if (leakColors.isDark) 0.dp else 1.dp,
     border = BorderStroke(1.dp, leakColors.border),
+    onClick = { onEdit?.invoke() },
+    enabled = onEdit != null,
   ) {
     Row(
       modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -636,17 +640,32 @@ fun TransactionRow(
               SpendTag.NEED -> MaterialTheme.colorScheme.onSurface
             },
         )
-        if (onDelete != null) {
-          IconButton(
-            onClick = onDelete,
-            modifier = Modifier.size(32.dp),
-          ) {
-            Icon(
-              imageVector = Icons.Filled.DeleteOutline,
-              contentDescription = "Delete transaction",
-              tint = leakColors.mutedText,
-              modifier = Modifier.size(16.dp),
-            )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          if (onEdit != null) {
+            IconButton(
+              onClick = onEdit,
+              modifier = Modifier.size(32.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.Edit,
+                contentDescription = "Edit transaction",
+                tint = leakColors.mint,
+                modifier = Modifier.size(16.dp),
+              )
+            }
+          }
+          if (onDelete != null) {
+            IconButton(
+              onClick = onDelete,
+              modifier = Modifier.size(32.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.DeleteOutline,
+                contentDescription = "Delete transaction",
+                tint = leakColors.mutedText,
+                modifier = Modifier.size(16.dp),
+              )
+            }
           }
         }
       }

@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Leak</string>
+    <string name="app_name">Sikkanam</string>
     <string name="notification_listener_label">Leak UPI Alert Capture</string>
     <string name="widget_name">Leak Safe-to-Spend</string>
     <string name="widget_description">Shows today\'s safe-to-spend balance and quick log shortcut.</string>

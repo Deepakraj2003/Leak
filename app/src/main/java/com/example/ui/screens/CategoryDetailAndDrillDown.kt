@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.data.model.BankAccountEntity
 import com.example.data.model.CategoryEntity
+import com.example.data.model.SpendTag
 import com.example.data.model.TransactionEntity
 import com.example.domain.BudgetMathEngine
 import com.example.domain.LedgerDateUtils
@@ -41,9 +42,14 @@ import com.example.ui.TransactionDrillDownFilter
 import com.example.ui.charts.BudgetVsActualVicoChart
 import com.example.ui.charts.BurnDownPaceVicoChart
 import com.example.ui.charts.SixMonthTrendVicoChart
+import com.example.ui.components.EditTransactionDialog
 import com.example.ui.components.LedgerCard
 import com.example.ui.components.TagPill
 import com.example.ui.components.TransactionRow
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import com.example.ui.theme.LedgerMonoAmountStyle
 import com.example.ui.theme.LocalLeakColors
 
@@ -254,12 +260,24 @@ fun TransactionDrillDownSheet(
   incomePaise: Long,
   workHoursPerMonth: Int,
   onDeleteTransaction: (Long) -> Unit,
+  onUpdateTransaction: (
+    id: Long,
+    amountPaise: Long,
+    categoryId: Long,
+    accountId: Long,
+    paidForPrimary: Boolean,
+    tag: SpendTag,
+    merchantName: String,
+    note: String,
+    timestampMillis: Long,
+  ) -> Unit,
   onDismiss: () -> Unit,
 ) {
   val leakColors = LocalLeakColors.current
   val categoryMap = categories.associateBy { it.id }
   val accountMap = bankAccounts.associateBy { it.id }
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
@@ -321,11 +339,29 @@ fun TransactionDrillDownSheet(
               account = accountMap[tx.accountId],
               incomePaise = incomePaise,
               workHoursPerMonth = workHoursPerMonth,
+              onEdit = { editingTransaction = tx },
               onDelete = { onDeleteTransaction(tx.id) },
             )
           }
         }
       }
     }
+  }
+
+  editingTransaction?.let { txToEdit ->
+    EditTransactionDialog(
+      transaction = txToEdit,
+      categories = categories,
+      bankAccounts = bankAccounts,
+      onDismiss = { editingTransaction = null },
+      onConfirm = { id, amount, catId, accId, paidForPrimary, tag, merchant, note, timestamp ->
+        onUpdateTransaction(id, amount, catId, accId, paidForPrimary, tag, merchant, note, timestamp)
+        editingTransaction = null
+      },
+      onDelete = {
+        onDeleteTransaction(txToEdit.id)
+        editingTransaction = null
+      },
+    )
   }
 }

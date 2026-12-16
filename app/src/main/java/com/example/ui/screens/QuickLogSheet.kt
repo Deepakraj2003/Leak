@@ -21,8 +21,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.WorkHistory
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -56,12 +60,14 @@ import com.example.data.model.BankAccountEntity
 import com.example.data.model.CategoryEntity
 import com.example.data.model.SpendTag
 import com.example.domain.BudgetMathEngine
+import com.example.domain.LedgerDateUtils
 import com.example.ui.components.AddCategoryDialog
 import com.example.ui.components.WrapRow
 import com.example.ui.components.iconForKey
 import com.example.ui.theme.LedgerHeroNumberStyle
 import com.example.ui.theme.LedgerMonoAmountStyle
 import com.example.ui.theme.LocalLeakColors
+import java.util.Calendar
 import kotlin.math.roundToLong
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -74,6 +80,7 @@ fun QuickLogSheet(
   workHoursPerMonth: Int,
   impulseThresholdPaise: Long,
   defaultWaitHours: Int,
+  selectedYearMonth: String,
   onDismiss: () -> Unit,
   onAddCategory: (name: String, iconKey: String, colorHex: Long, isSavings: Boolean) -> Unit,
   onLogExpense: (
@@ -84,6 +91,7 @@ fun QuickLogSheet(
     tag: SpendTag,
     merchant: String,
     note: String,
+    timestampMillis: Long,
   ) -> Unit,
   onParkOnWishlist: (
     title: String,
@@ -98,6 +106,8 @@ fun QuickLogSheet(
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
   var rawAmount by remember { mutableStateOf("") }
+  var selectedTimestamp by remember { mutableStateOf(System.currentTimeMillis()) }
+  var showDatePicker by remember { mutableStateOf(false) }
   var selectedCategoryId by remember(categories) {
     mutableStateOf(
       categories.firstOrNull { !it.isSavingsEnvelope }?.id ?: categories.firstOrNull()?.id ?: 0L
@@ -215,6 +225,7 @@ fun QuickLogSheet(
               selectedTag,
               merchant,
               note,
+              selectedTimestamp,
             )
             onDismiss()
           },
@@ -417,6 +428,71 @@ fun QuickLogSheet(
           }
         }
 
+        // Transaction Date with Calendar Icon Picker
+        Surface(
+          onClick = { showDatePicker = true },
+          shape = RoundedCornerShape(12.dp),
+          color = leakColors.surfaceRaised,
+          border = BorderStroke(1.dp, leakColors.border),
+          modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("date_picker_button"),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Icon(
+              imageVector = Icons.Filled.CalendarMonth,
+              contentDescription = "Select date",
+              tint = leakColors.mint,
+              modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "TRANSACTION DATE",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              Text(
+                text = if (LedgerDateUtils.isToday(selectedTimestamp)) {
+                  "Today (${LedgerDateUtils.formatDateShort(selectedTimestamp)})"
+                } else {
+                  LedgerDateUtils.formatDateShort(selectedTimestamp)
+                },
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+            }
+          }
+        }
+
+        if (showDatePicker) {
+          val datePickerState = rememberDatePickerState(initialSelectedDateMillis = selectedTimestamp)
+          DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+              TextButton(
+                onClick = {
+                  datePickerState.selectedDateMillis?.let { millis ->
+                    selectedTimestamp = millis
+                  }
+                  showDatePicker = false
+                }
+              ) {
+                Text("OK")
+              }
+            },
+            dismissButton = {
+              TextButton(onClick = { showDatePicker = false }) {
+                Text("Cancel")
+              }
+            }
+          ) {
+            DatePicker(state = datePickerState)
+          }
+        }
+
         // Need / Want / Waste Tag
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           SpendTag.entries.forEach { tag ->
@@ -560,6 +636,7 @@ fun QuickLogSheet(
                 selectedTag,
                 merchant,
                 note,
+                selectedTimestamp,
               )
               onDismiss()
             }

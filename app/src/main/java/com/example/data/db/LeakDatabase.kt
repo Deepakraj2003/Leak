@@ -110,7 +110,6 @@ abstract class LeakDatabase : RoomDatabase() {
         )
         .openHelperFactory(factory)
         .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
-        .fallbackToDestructiveMigration(dropAllTables = true)
         .build()
     }
 

@@ -59,6 +59,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.model.SpendTag
 import com.example.data.model.TransactionEntity
 import com.example.data.model.WishlistStatus
 import com.example.data.model.WorthItStatus
@@ -66,6 +67,7 @@ import com.example.domain.BudgetMathEngine
 import com.example.domain.LedgerDateUtils
 import com.example.ui.LeakUiState
 import com.example.ui.components.AddBankAccountDialog
+import com.example.ui.components.EditTransactionDialog
 import com.example.ui.components.LedgerCard
 import com.example.ui.components.MonthSwitcherBar
 import com.example.ui.components.TransactionRow
@@ -91,6 +93,17 @@ fun TodayScreen(
   onOpenDrillDown: (String, String, List<TransactionEntity>) -> Unit,
   onAnswerWorthIt: (Long, WorthItStatus) -> Unit,
   onDeleteTransaction: (Long) -> Unit,
+  onUpdateTransaction: (
+    id: Long,
+    amountPaise: Long,
+    categoryId: Long,
+    accountId: Long,
+    paidForPrimary: Boolean,
+    tag: SpendTag,
+    merchantName: String,
+    note: String,
+    timestampMillis: Long,
+  ) -> Unit,
 ) {
   val leakColors = LocalLeakColors.current
   val categoryMap = state.categories.associateBy { it.id }
@@ -101,6 +114,7 @@ fun TodayScreen(
   val readyWishlistCount = state.wishlistItems.count { it.status == WishlistStatus.READY }
   var showTransferDialog by remember { mutableStateOf(false) }
   var showAddBankDialog by remember { mutableStateOf(false) }
+  var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
 
   Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
@@ -673,11 +687,29 @@ fun TodayScreen(
             account = accountMap[tx.accountId],
             incomePaise = incomePaise,
             workHoursPerMonth = workHours,
+            onEdit = { editingTransaction = tx },
             onDelete = { onDeleteTransaction(tx.id) },
           )
         }
       }
     }
+  }
+
+  editingTransaction?.let { txToEdit ->
+    EditTransactionDialog(
+      transaction = txToEdit,
+      categories = state.categories,
+      bankAccounts = state.bankAccounts,
+      onDismiss = { editingTransaction = null },
+      onConfirm = { id, amount, catId, accId, paidForPrimary, tag, merchant, note, timestamp ->
+        onUpdateTransaction(id, amount, catId, accId, paidForPrimary, tag, merchant, note, timestamp)
+        editingTransaction = null
+      },
+      onDelete = {
+        onDeleteTransaction(txToEdit.id)
+        editingTransaction = null
+      },
+    )
   }
 
   if (showTransferDialog && state.bankAccounts.size >= 2) {

@@ -272,6 +272,45 @@ class LeakRepository(
     onDataMutated()
   }
 
+  suspend fun updateTransaction(
+    id: Long,
+    amountPaise: Long,
+    categoryId: Long,
+    accountId: Long,
+    paidForPrimary: Boolean,
+    tag: SpendTag,
+    merchantName: String,
+    note: String = "",
+    timestampMillis: Long,
+  ) {
+    val existing = dao.getAllTransactions().firstOrNull { it.id == id }
+    val needsWorthIt = tag != SpendTag.NEED
+    val threeDaysMillis = 3L * 24L * 60L * 60L * 1000L
+    val updated = (existing ?: TransactionEntity(
+      id = id,
+      amountPaise = amountPaise,
+      categoryId = categoryId,
+      tag = tag,
+      merchantName = merchantName,
+      timestampMillis = timestampMillis,
+      yearMonth = LedgerDateUtils.yearMonthFromMillis(timestampMillis),
+    )).copy(
+      amountPaise = amountPaise,
+      categoryId = categoryId,
+      accountId = accountId,
+      paidForPrimary = paidForPrimary,
+      tag = tag,
+      merchantName = merchantName.trim().ifBlank { "Cash / UPI" },
+      note = note.trim(),
+      timestampMillis = timestampMillis,
+      yearMonth = LedgerDateUtils.yearMonthFromMillis(timestampMillis),
+      worthItStatus = if (existing != null && existing.worthItStatus != WorthItStatus.NONE) existing.worthItStatus else if (needsWorthIt) WorthItStatus.PENDING else WorthItStatus.NONE,
+      worthItDueMillis = if (existing?.worthItDueMillis != null) existing.worthItDueMillis else if (needsWorthIt) timestampMillis + threeDaysMillis else null,
+    )
+    dao.updateTransaction(updated)
+    onDataMutated()
+  }
+
   suspend fun answerWorthIt(transactionId: Long, status: WorthItStatus) {
     dao.updateWorthItStatus(transactionId, status)
     onDataMutated()

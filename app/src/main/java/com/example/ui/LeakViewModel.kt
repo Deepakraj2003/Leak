@@ -404,6 +404,7 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
     tag: SpendTag,
     merchantName: String,
     note: String,
+    timestampMillis: Long = System.currentTimeMillis(),
   ) {
     viewModelScope.launch(coroutineErrorHandler) {
       repo.logTransaction(
@@ -414,6 +415,7 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
         tag = tag,
         merchantName = merchantName,
         note = note,
+        timestampMillis = timestampMillis,
       )
       statusMessage.value = "Logged ${BudgetMathEngine.formatRupees(amountPaise)}"
     }
@@ -427,6 +429,51 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
           current.copy(transactions = current.transactions.filterNot { it.id == id })
       }
       statusMessage.value = "Transaction removed"
+    }
+  }
+
+  fun updateTransaction(
+    id: Long,
+    amountPaise: Long,
+    categoryId: Long,
+    accountId: Long,
+    paidForPrimary: Boolean,
+    tag: SpendTag,
+    merchantName: String,
+    note: String,
+    timestampMillis: Long,
+  ) {
+    viewModelScope.launch(coroutineErrorHandler) {
+      repo.updateTransaction(
+        id = id,
+        amountPaise = amountPaise,
+        categoryId = categoryId,
+        accountId = accountId,
+        paidForPrimary = paidForPrimary,
+        tag = tag,
+        merchantName = merchantName,
+        note = note,
+        timestampMillis = timestampMillis,
+      )
+      drillDownFilter.value?.let { current ->
+        val updated = current.transactions.map {
+          if (it.id == id) {
+            it.copy(
+              amountPaise = amountPaise,
+              categoryId = categoryId,
+              accountId = accountId,
+              paidForPrimary = paidForPrimary,
+              tag = tag,
+              merchantName = merchantName.trim().ifBlank { "Cash / UPI" },
+              note = note.trim(),
+              timestampMillis = timestampMillis,
+              yearMonth = LedgerDateUtils.yearMonthFromMillis(timestampMillis),
+            )
+          } else it
+        }
+        drillDownFilter.value = current.copy(transactions = updated)
+      }
+      statusMessage.value = "Transaction updated"
     }
   }
 
@@ -550,7 +597,7 @@ class LeakViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch(coroutineErrorHandler) { settingsRepo.setShowDailyBalances(show) }
   }
 
-  fun setUseDarkTheme(dark: Boolean) {
+  fun setUseDarkTheme(dark: Boolean?) {
     viewModelScope.launch(coroutineErrorHandler) { settingsRepo.setUseDarkTheme(dark) }
   }
 

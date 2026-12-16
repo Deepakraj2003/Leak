@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_leak_logo"
+        android:drawable="@drawable/sikkanam_logo"
         android:gravity="center" />
 </layer-list>

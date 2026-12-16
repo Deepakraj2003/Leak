@@ -1,7 +1,9 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +28,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TableChart
@@ -365,13 +369,17 @@ fun BudgetScreen(
       if (state.bankAccounts.isNotEmpty()) {
         val balanceSummaryMap = state.accountBalances.associateBy { it.account.id }
         item {
+          var isBankAccountsExpanded by remember { mutableStateOf(false) }
           LedgerCard(modifier = Modifier.testTag("bank_accounts_editor_card")) {
             Row(
-              modifier = Modifier.fillMaxWidth(),
+              modifier =
+                Modifier.fillMaxWidth().clickable {
+                  isBankAccountsExpanded = !isBankAccountsExpanded
+                },
               horizontalArrangement = Arrangement.SpaceBetween,
               verticalAlignment = Alignment.CenterVertically,
             ) {
-              Row(verticalAlignment = Alignment.CenterVertically) {
+              Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                 Icon(
                   Icons.Filled.AccountBalance,
                   contentDescription = null,
@@ -379,113 +387,146 @@ fun BudgetScreen(
                   modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(8.dp))
-                Text("Bank Accounts & Balances", style = MaterialTheme.typography.titleMedium)
+                Column {
+                  Text("Bank Accounts & Balances", style = MaterialTheme.typography.titleMedium)
+                  Text(
+                    text =
+                      if (isBankAccountsExpanded) "Tap to collapse"
+                      else "${state.bankAccounts.size} accounts · Tap to expand & edit",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
               }
-              TextButton(
-                onClick = { showAddBankDialog = true },
-                modifier = Modifier.testTag("budget_add_bank_button"),
+              IconButton(
+                onClick = { isBankAccountsExpanded = !isBankAccountsExpanded },
+                modifier = Modifier.testTag("toggle_budget_bank_accounts_expanded"),
               ) {
-                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = leakColors.mint)
-                Spacer(Modifier.width(2.dp))
-                Text("Add Bank", color = leakColors.mint)
+                Icon(
+                  imageVector =
+                    if (isBankAccountsExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                  contentDescription =
+                    if (isBankAccountsExpanded) "Collapse accounts" else "Expand accounts",
+                  tint = leakColors.mint,
+                )
               }
             }
-            Spacer(Modifier.height(2.dp))
-            Text(
-              "Balances carry forward automatically from last month. Edit any account anytime to update.",
-              style = MaterialTheme.typography.bodyMedium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(10.dp))
-            state.bankAccounts.forEach { acc ->
-              val summary = balanceSummaryMap[acc.id]
-              Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+
+            AnimatedVisibility(visible = isBankAccountsExpanded) {
+              Column {
+                Spacer(Modifier.height(4.dp))
                 Row(
                   modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  horizontalArrangement = Arrangement.SpaceBetween,
                   verticalAlignment = Alignment.CenterVertically,
                 ) {
-                  OutlinedTextField(
-                    value = accountNameInputs[acc.id].orEmpty(),
-                    onValueChange = { accountNameInputs[acc.id] = it },
-                    label = { Text(if (acc.isPrimary) "Primary Account" else "Bank Account") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1.2f),
-                  )
-                  OutlinedTextField(
-                    value = accountOpeningInputs[acc.id].orEmpty(),
-                    onValueChange = { v ->
-                      if (v.all { it.isDigit() || it == '.' || it == '-' }) {
-                        accountOpeningInputs[acc.id] = v
-                      }
-                    },
-                    label = {
-                      Text(if (summary?.isCarriedForward == true) "Carried (₹)" else "Start (₹)")
-                    },
-                    placeholder = { Text("0") },
-                    singleLine = true,
-                    textStyle = LedgerMonoAmountStyle,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                  Text(
+                    "Balances carry forward automatically. Edit anytime.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                   )
-                  if (!acc.isPrimary && state.bankAccounts.size > 1) {
-                    IconButton(onClick = { onArchiveBankAccount(acc.id) }) {
-                      Icon(
-                        Icons.Filled.DeleteOutline,
-                        contentDescription = "Remove ${acc.name}",
-                        tint = leakColors.mutedText,
+                  TextButton(
+                    onClick = { showAddBankDialog = true },
+                    modifier = Modifier.testTag("budget_add_bank_button"),
+                  ) {
+                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = leakColors.mint)
+                    Spacer(Modifier.width(2.dp))
+                    Text("Add Bank", color = leakColors.mint)
+                  }
+                }
+                Spacer(Modifier.height(8.dp))
+                state.bankAccounts.forEach { acc ->
+                  val summary = balanceSummaryMap[acc.id]
+                  Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      horizontalArrangement = Arrangement.spacedBy(8.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                      OutlinedTextField(
+                        value = accountNameInputs[acc.id].orEmpty(),
+                        onValueChange = { accountNameInputs[acc.id] = it },
+                        label = { Text(if (acc.isPrimary) "Primary Account" else "Bank Account") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1.2f),
+                      )
+                      OutlinedTextField(
+                        value = accountOpeningInputs[acc.id].orEmpty(),
+                        onValueChange = { v ->
+                          if (v.all { it.isDigit() || it == '.' || it == '-' }) {
+                            accountOpeningInputs[acc.id] = v
+                          }
+                        },
+                        label = {
+                          Text(if (summary?.isCarriedForward == true) "Carried (₹)" else "Start (₹)")
+                        },
+                        placeholder = { Text("0") },
+                        singleLine = true,
+                        textStyle = LedgerMonoAmountStyle,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.weight(1f),
+                      )
+                      if (!acc.isPrimary && state.bankAccounts.size > 1) {
+                        IconButton(onClick = { onArchiveBankAccount(acc.id) }) {
+                          Icon(
+                            Icons.Filled.DeleteOutline,
+                            contentDescription = "Remove ${acc.name}",
+                            tint = leakColors.mutedText,
+                          )
+                        }
+                      }
+                    }
+                    if (summary != null) {
+                      Text(
+                        text =
+                          if (summary.isCarriedForward) {
+                            "Carried from last month · Live today: ${BudgetMathEngine.formatRupees(summary.currentBalancePaise)}"
+                          } else {
+                            "Live today: ${BudgetMathEngine.formatRupees(summary.currentBalancePaise)}"
+                          },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 4.dp, top = 2.dp),
                       )
                     }
                   }
                 }
-                if (summary != null) {
-                  Text(
-                    text =
-                      if (summary.isCarriedForward) {
-                        "Carried from last month · Live today: ${BudgetMathEngine.formatRupees(summary.currentBalancePaise)}"
-                      } else {
-                        "Live today: ${BudgetMathEngine.formatRupees(summary.currentBalancePaise)}"
-                      },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 4.dp, top = 2.dp),
-                  )
-                }
-              }
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              if (state.bankAccounts.size >= 2) {
-                OutlinedButton(
-                  onClick = { showTransferDialog = true },
-                  modifier = Modifier.weight(1f).height(48.dp).testTag("budget_transfer_button"),
-                ) {
-                  Icon(Icons.Filled.SwapHoriz, contentDescription = null, modifier = Modifier.size(17.dp), tint = leakColors.sky)
-                  Spacer(Modifier.width(4.dp))
-                  Text("Transfer", color = leakColors.sky)
-                }
-              }
-              Button(
-                onClick = {
-                  val names =
-                    state.bankAccounts.associate { acc ->
-                      acc.id to (accountNameInputs[acc.id]?.takeIf { it.isNotBlank() } ?: acc.name)
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                  if (state.bankAccounts.size >= 2) {
+                    OutlinedButton(
+                      onClick = { showTransferDialog = true },
+                      modifier = Modifier.weight(1f).height(48.dp).testTag("budget_transfer_button"),
+                    ) {
+                      Icon(Icons.Filled.SwapHoriz, contentDescription = null, modifier = Modifier.size(17.dp), tint = leakColors.sky)
+                      Spacer(Modifier.width(4.dp))
+                      Text("Transfer", color = leakColors.sky)
                     }
-                  val balances =
-                    state.bankAccounts.associate { acc ->
-                      val r = accountOpeningInputs[acc.id]?.toDoubleOrNull() ?: 0.0
-                      acc.id to (r * 100.0).roundToLong()
-                    }
-                  onSaveBankAccountsAndBalances(names, balances)
-                },
-                colors =
-                  ButtonDefaults.buttonColors(
-                    containerColor = leakColors.mint,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                  ),
-                modifier = Modifier.weight(1.3f).height(48.dp).testTag("save_bank_balances_button"),
-              ) {
-                Text("Save Balances", fontWeight = FontWeight.Bold)
+                  }
+                  Button(
+                    onClick = {
+                      val names =
+                        state.bankAccounts.associate { acc ->
+                          acc.id to (accountNameInputs[acc.id]?.takeIf { it.isNotBlank() } ?: acc.name)
+                        }
+                      val balances =
+                        state.bankAccounts.associate { acc ->
+                          val r = accountOpeningInputs[acc.id]?.toDoubleOrNull() ?: 0.0
+                          acc.id to (r * 100.0).roundToLong()
+                        }
+                      onSaveBankAccountsAndBalances(names, balances)
+                    },
+                    colors =
+                      ButtonDefaults.buttonColors(
+                        containerColor = leakColors.mint,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                      ),
+                    modifier = Modifier.weight(1.3f).height(48.dp).testTag("save_bank_balances_button"),
+                  ) {
+                    Text("Save Balances", fontWeight = FontWeight.Bold)
+                  }
+                }
               }
             }
             if (state.monthTransfers.isNotEmpty()) {

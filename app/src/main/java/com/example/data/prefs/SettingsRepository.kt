@@ -23,7 +23,7 @@ data class UserSettings(
   val autoCaptureEnabled: Boolean = true,
   val sundayReminderEnabled: Boolean = true,
   val showDailyBalances: Boolean = true,
-  val useDarkTheme: Boolean = false,
+  val useDarkTheme: Boolean? = null,
   val backupTreeUri: String? = null,
   val lastBackupMillis: Long? = null,
 )
@@ -41,7 +41,7 @@ class SettingsRepository(private val context: Context) {
         autoCaptureEnabled = prefs[KEY_AUTO_CAPTURE_ENABLED] ?: true,
         sundayReminderEnabled = prefs[KEY_SUNDAY_REMINDER_ENABLED] ?: true,
         showDailyBalances = prefs[KEY_SHOW_DAILY_BALANCES] ?: true,
-        useDarkTheme = prefs[KEY_USE_DARK_THEME] ?: false,
+        useDarkTheme = prefs[KEY_USE_DARK_THEME],
         backupTreeUri = prefs[KEY_BACKUP_TREE_URI],
         lastBackupMillis = prefs[KEY_LAST_BACKUP_MILLIS],
       )
@@ -101,8 +101,14 @@ class SettingsRepository(private val context: Context) {
     dataStore.edit { it[KEY_SHOW_DAILY_BALANCES] = show }
   }
 
-  suspend fun setUseDarkTheme(dark: Boolean) {
-    dataStore.edit { it[KEY_USE_DARK_THEME] = dark }
+  suspend fun setUseDarkTheme(dark: Boolean?) {
+    dataStore.edit { prefs ->
+      if (dark == null) {
+        prefs.remove(KEY_USE_DARK_THEME)
+      } else {
+        prefs[KEY_USE_DARK_THEME] = dark
+      }
+    }
   }
 
   suspend fun setBackupTreeUri(uriString: String?) {

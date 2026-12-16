@@ -5,9 +5,11 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,10 +31,13 @@ import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -228,60 +233,103 @@ fun GuidedSetupScreen(
                   }
                 }
 
+                var isBankAccountsExpanded by remember { mutableStateOf(false) }
                 LedgerCard {
-                  Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                      Icons.Filled.AccountBalance,
-                      contentDescription = null,
-                      tint = leakColors.mint,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text("Bank Accounts & Opening Balance", style = MaterialTheme.typography.titleMedium)
-                  }
-                  Spacer(Modifier.height(6.dp))
-                  Text(
-                    "Track daily balances and see how much other accounts pay for your primary spend account.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
-                  Spacer(Modifier.height(10.dp))
-                  bankAccounts.forEach { acc ->
+                  Row(
+                    modifier =
+                      Modifier.fillMaxWidth().clickable {
+                        isBankAccountsExpanded = !isBankAccountsExpanded
+                      },
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
                     Row(
-                      modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                      horizontalArrangement = Arrangement.spacedBy(8.dp),
                       verticalAlignment = Alignment.CenterVertically,
+                      modifier = Modifier.weight(1f),
                     ) {
-                      OutlinedTextField(
-                        value = accountNames[acc.id].orEmpty(),
-                        onValueChange = { accountNames[acc.id] = it },
-                        label = {
-                          Text(if (acc.isPrimary) "Primary Account" else "Other Bank")
-                        },
-                        singleLine = true,
-                        modifier = Modifier.weight(1.2f),
+                      Icon(
+                        Icons.Filled.AccountBalance,
+                        contentDescription = null,
+                        tint = leakColors.mint,
                       )
-                      OutlinedTextField(
-                        value = accountOpeningRupees[acc.id].orEmpty(),
-                        onValueChange = { v ->
-                          if (v.all { it.isDigit() || it == '.' }) accountOpeningRupees[acc.id] = v
-                        },
-                        label = { Text("Balance (₹)") },
-                        placeholder = { Text("0") },
-                        singleLine = true,
-                        textStyle = LedgerMonoAmountStyle,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.weight(1f),
+                      Spacer(Modifier.width(8.dp))
+                      Column {
+                        Text(
+                          "Bank Accounts & Opening Balance",
+                          style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                          text =
+                            if (isBankAccountsExpanded) "Tap to collapse"
+                            else "${bankAccounts.size} accounts · Tap to expand & edit balances",
+                          style = MaterialTheme.typography.labelSmall,
+                          color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                      }
+                    }
+                    IconButton(
+                      onClick = { isBankAccountsExpanded = !isBankAccountsExpanded },
+                      modifier = Modifier.testTag("toggle_setup_bank_accounts_expanded"),
+                    ) {
+                      Icon(
+                        imageVector =
+                          if (isBankAccountsExpanded) Icons.Filled.ExpandLess
+                          else Icons.Filled.ExpandMore,
+                        contentDescription =
+                          if (isBankAccountsExpanded) "Collapse accounts" else "Expand accounts",
+                        tint = leakColors.mint,
                       )
                     }
                   }
-                  Spacer(Modifier.height(8.dp))
-                  OutlinedButton(
-                    onClick = { showAddBankDialog = true },
-                    modifier = Modifier.fillMaxWidth().testTag("setup_add_bank_button"),
-                  ) {
-                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Add Another Bank Account")
+
+                  AnimatedVisibility(visible = isBankAccountsExpanded) {
+                    Column {
+                      Spacer(Modifier.height(6.dp))
+                      Text(
+                        "Track daily balances and see how much other accounts pay for your primary spend account.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      )
+                      Spacer(Modifier.height(10.dp))
+                      bankAccounts.forEach { acc ->
+                        Row(
+                          modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                          horizontalArrangement = Arrangement.spacedBy(8.dp),
+                          verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                          OutlinedTextField(
+                            value = accountNames[acc.id].orEmpty(),
+                            onValueChange = { accountNames[acc.id] = it },
+                            label = {
+                              Text(if (acc.isPrimary) "Primary Account" else "Other Bank")
+                            },
+                            singleLine = true,
+                            modifier = Modifier.weight(1.2f),
+                          )
+                          OutlinedTextField(
+                            value = accountOpeningRupees[acc.id].orEmpty(),
+                            onValueChange = { v ->
+                              if (v.all { it.isDigit() || it == '.' }) accountOpeningRupees[acc.id] = v
+                            },
+                            label = { Text("Balance (₹)") },
+                            placeholder = { Text("0") },
+                            singleLine = true,
+                            textStyle = LedgerMonoAmountStyle,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.weight(1f),
+                          )
+                        }
+                      }
+                      Spacer(Modifier.height(8.dp))
+                      OutlinedButton(
+                        onClick = { showAddBankDialog = true },
+                        modifier = Modifier.fillMaxWidth().testTag("setup_add_bank_button"),
+                      ) {
+                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Add Another Bank Account")
+                      }
+                    }
                   }
                 }
 

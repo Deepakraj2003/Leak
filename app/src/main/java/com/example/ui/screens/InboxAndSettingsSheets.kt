@@ -44,6 +44,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -328,7 +329,7 @@ private fun AlertInboxItemCard(
 fun SettingsAndBackupSheet(
   settings: UserSettings,
   onToggleDailyBalances: (Boolean) -> Unit,
-  onToggleDarkTheme: (Boolean) -> Unit,
+  onToggleDarkTheme: (Boolean?) -> Unit,
   onSetImpulseThreshold: (Long) -> Unit,
   onSetDefaultWaitHours: (Int) -> Unit,
   onSetAutoCapture: (Boolean) -> Unit,
@@ -432,16 +433,54 @@ fun SettingsAndBackupSheet(
           Text("Show daily bank balances on Today", style = MaterialTheme.typography.bodyLarge)
           Switch(checked = settings.showDailyBalances, onCheckedChange = onToggleDailyBalances)
         }
-        Spacer(Modifier.height(6.dp))
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Text("Dark Ledger theme", style = MaterialTheme.typography.bodyLarge)
-          Switch(checked = settings.useDarkTheme, onCheckedChange = onToggleDarkTheme)
+        Spacer(Modifier.height(8.dp))
+        Column(modifier = Modifier.fillMaxWidth()) {
+          Text("App Theme", style = MaterialTheme.typography.bodyLarge)
+          Spacer(Modifier.height(6.dp))
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            val themeOptions = listOf(
+              "System" to null,
+              "Light" to false,
+              "Dark" to true,
+            )
+            themeOptions.forEach { (label, value) ->
+              val isSelected = settings.useDarkTheme == value
+              Surface(
+                onClick = { onToggleDarkTheme(value) },
+                shape = RoundedCornerShape(10.dp),
+                color = if (isSelected) leakColors.mintContainer else leakColors.surfaceRaised,
+                border = BorderStroke(1.dp, if (isSelected) leakColors.mint else leakColors.border),
+                modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("theme_option_$label"),
+              ) {
+                Box(
+                  modifier = Modifier.padding(vertical = 10.dp),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                    color = if (isSelected) leakColors.mint else MaterialTheme.colorScheme.onSurface,
+                  )
+                }
+              }
+            }
+          }
+          Text(
+            text = when (settings.useDarkTheme) {
+              null -> "Default: automatically follows your phone's system theme"
+              true -> "Always dark appearance"
+              false -> "Always light appearance"
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp, start = 2.dp),
+          )
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceBetween,

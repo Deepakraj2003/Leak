@@ -7,6 +7,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -47,8 +48,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.LeakTab
@@ -81,7 +95,8 @@ class MainActivity : ComponentActivity() {
       val widthSizeClass = calculateWindowSizeClass(this).widthSizeClass
       val vm: LeakViewModel = viewModel()
       val uiState by vm.uiState.collectAsStateWithLifecycle()
-      val isDark = uiState.settings.useDarkTheme
+      val systemInDark = isSystemInDarkTheme()
+      val isDark = uiState.settings.useDarkTheme ?: systemInDark
 
       LaunchedEffect(isDark) {
         enableEdgeToEdge(
@@ -144,8 +159,44 @@ fun LeakAppRoot(
   }
 
   if (!state.isReady) {
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-      CircularProgressIndicator(color = leakColors.mint)
+    Box(
+      modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+      contentAlignment = Alignment.Center,
+    ) {
+      Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = Modifier.padding(24.dp),
+      ) {
+        Image(
+          painter = painterResource(id = R.drawable.sikkanam_logo),
+          contentDescription = "Sikkanam Logo",
+          modifier = Modifier.size(80.dp).clip(RoundedCornerShape(20.dp)),
+        )
+        Text(
+          text = "சிக்கனம் (Sikkanam – Spend Tracker & Budget)",
+          style = MaterialTheme.typography.titleLarge,
+          fontWeight = FontWeight.Bold,
+          color = MaterialTheme.colorScheme.onBackground,
+          textAlign = TextAlign.Center,
+        )
+        Text(
+          text = "சிறு துளி பெரு வெள்ளம்",
+          style = MaterialTheme.typography.bodyLarge,
+          fontWeight = FontWeight.SemiBold,
+          color = leakColors.mint,
+          textAlign = TextAlign.Center,
+        )
+        Text(
+          text = "Small drops make a mighty ocean",
+          style = MaterialTheme.typography.bodySmall,
+          fontWeight = FontWeight.Light,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(8.dp))
+        CircularProgressIndicator(color = leakColors.mint, modifier = Modifier.size(32.dp))
+      }
     }
     return
   }
@@ -270,6 +321,7 @@ fun LeakAppRoot(
               onOpenDrillDown = viewModel::openDrillDown,
               onAnswerWorthIt = viewModel::answerWorthIt,
               onDeleteTransaction = viewModel::deleteTransaction,
+              onUpdateTransaction = viewModel::updateTransaction,
             )
 
           LeakTab.BUDGET ->
@@ -322,6 +374,7 @@ fun LeakAppRoot(
       workHoursPerMonth = state.currentMonthConfig?.workHoursPerMonth ?: 160,
       impulseThresholdPaise = state.settings.impulseThresholdPaise,
       defaultWaitHours = state.settings.defaultWaitHours,
+      selectedYearMonth = state.selectedYearMonth,
       onDismiss = { showQuickLog = false },
       onAddCategory = viewModel::addCategory,
       onLogExpense = viewModel::logTransaction,
@@ -381,6 +434,7 @@ fun LeakAppRoot(
       incomePaise = state.currentMonthConfig?.incomePaise ?: 0L,
       workHoursPerMonth = state.currentMonthConfig?.workHoursPerMonth ?: 160,
       onDeleteTransaction = viewModel::deleteTransaction,
+      onUpdateTransaction = viewModel::updateTransaction,
       onDismiss = viewModel::closeDrillDown,
     )
   }
